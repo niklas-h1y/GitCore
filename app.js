@@ -60,7 +60,8 @@ function renderRepositories(){
  let rows=repositories.filter(r=>(!query||r.name.toLowerCase().includes(query)||(r.description||"").toLowerCase().includes(query))&&(type==="all"||r.visibility===type)&&(language==="all"||r.language===language));
  rows.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="created"?new Date(b.created_at)-new Date(a.created_at):new Date(b.updated_at)-new Date(a.updated_at));
  $("#repo-count").textContent=repositories.length;
- $("#repository-list").innerHTML=rows.map(r=>'<article class="repository-item"><div><a class="repository-name" href="#repo/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><span class="visibility-badge">'+(r.visibility==="private"?"Private":"Public")+'</span>'+(r.description?'<p class="repository-description">'+escapeHtml(r.description)+'</p>':'')+'<div class="repository-meta">'+(r.language?'<span><i class="language-dot" style="background:'+languageColor(r.language)+'"></i>'+escapeHtml(r.language)+'</span>':'')+'<span>'+timeAgo(r.updated_at)+'</span></div></div><button class="repo-star-button" data-star="'+r.id+'">'+(starredIds.has(r.id)?"★ Starred":"☆ Star")+'</button></article>').join("");
+ const repositoryOwner=profile?.username||fallbackUsername;
+ $("#repository-list").innerHTML=rows.map(r=>'<article class="repository-item"><div><a class="repository-name" href="#repo/'+encodeURIComponent(repositoryOwner)+'/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><span class="visibility-badge">'+(r.visibility==="private"?"Private":"Public")+'</span>'+(r.description?'<p class="repository-description">'+escapeHtml(r.description)+'</p>':'')+'<div class="repository-meta">'+(r.language?'<span><i class="language-dot" style="background:'+languageColor(r.language)+'"></i>'+escapeHtml(r.language)+'</span>':'')+'<span>'+timeAgo(r.updated_at)+'</span></div></div><button class="repo-star-button" data-star="'+r.id+'">'+(starredIds.has(r.id)?"★ Starred":"☆ Star")+'</button></article>').join("");
  $("#empty-state").classList.toggle("hidden",rows.length!==0);
  $("#repository-list").classList.toggle("hidden",rows.length===0);
  document.querySelectorAll("[data-star]").forEach(btn=>btn.addEventListener("click",()=>toggleStar(btn.dataset.star)));
@@ -288,19 +289,25 @@ $("#issue-form")?.addEventListener("submit",async e=>{e.preventDefault();if(!cur
 
 // Repository metadata page. File contents/commit browsing will be implemented separately.
 function formatRepoDate(value){return value?new Date(value).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";}
-async function showRepository(name){
+async function showRepository(ownerUsername,name){
+ const owner=decodeURIComponent(ownerUsername||profile?.username||fallbackUsername);
  const decoded=decodeURIComponent(name||"");
  $("#dashboard-view")?.classList.add("hidden");
  $("#profile-view")?.classList.add("hidden");
  $(".profile-tabs")?.classList.add("hidden");
  $("#repo-page")?.classList.remove("hidden");
- $("#global-username").textContent=decoded;
- $("#repo-page-title").textContent=decoded;
+ $("#global-username").textContent=owner;
+ $("#repo-page-title").textContent=owner+"/"+decoded;
  $("#repo-page-name").textContent=decoded;
  $("#repo-page-description").textContent="Loading repository...";
- const ownerId=profileOwnerId;
- if(!ownerId){$("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";return;}
- const {data:repoList,error}=await db.functions.invoke("github-storage",{body:{action:"list_repositories",username:profile?.username||fallbackUsername}});
+ const {data:ownerData,error:ownerError}=await db.functions.invoke("github-storage",{body:{action:"get_profile",username:owner}});
+ if(ownerError||ownerData?.error){
+  $("#repo-page-description").textContent=ownerData?.error||await functionErrorMessage(ownerError,"User not found.");
+  $("#repo-page-visibility").textContent="Unavailable";
+  $("#repo-page-about-description").textContent="This repository could not be loaded.";
+  return;
+ }
+ const {data:repoList,error}=await db.functions.invoke("github-storage",{body:{action:"list_repositories",username:owner}});
  const repo=(repoList?.repositories||[]).find(item=>item.name.toLowerCase()===decoded.toLowerCase());
  if(error||repoList?.error||!repo){
   $("#repo-page-description").textContent=repoList?.error||await functionErrorMessage(error,"Repository not found or you do not have permission to view it.");
@@ -308,7 +315,8 @@ async function showRepository(name){
   $("#repo-page-about-description").textContent="This repository could not be loaded.";
   return;
  }
- const owner=profile?.username||fallbackUsername;
+ const ownerProfile=ownerData.profile;
+ const isOwner=!!user&&user.id===repo.owner_id;
  $("#repo-page-title").textContent=owner+"/"+repo.name;
  $("#repo-page-name").textContent=repo.name;
  $("#repo-page-description").textContent=repo.description||"";
@@ -319,20 +327,22 @@ async function showRepository(name){
  $("#repo-about-created").textContent=formatRepoDate(repo.created_at);
  $("#repo-about-updated").textContent=formatRepoDate(repo.updated_at);
  $("#repo-owner-link").textContent=owner;
- $("#repo-owner-link").href="#profile";
+ $("#repo-owner-link").href="#";
  $("#repo-quickstart-path").textContent=owner+"/"+repo.name;
  const star=$("#repo-page-star");
- star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";
- star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
- const canWrite=!!user&&user.id===repo.owner_id;
+ star.textContent=repo.starred?"★ Starred":"☆ Star";
+ star.onclick=async()=>{await toggleStar(repo.id);const nowStarred=starredIds.has(repo.id);repo.starred=nowStarred;star.textContent=nowStarred?"★ Starred":"☆ Star";};
+ const canWrite=isOwner;
  ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
  $("#repo-edit-details")?.classList.toggle("hidden",!canWrite);
  currentRepository=repo;currentRepositoryPath="";currentRepositoryBranch=repo.default_branch||"main";$("#repo-branch-select").value=currentRepositoryBranch;await loadRepositoryBranches(repo);showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
 }
 function routeFromHash(){
  if(!appReady)return;
- const match=location.hash.match(/^#repo\/(.+)$/);
- if(match){showRepository(match[1]);return;}
+ const match=location.hash.match(/^#repo\/([^/]+)\/([^/]+)$/);
+ if(match){showRepository(match[1],match[2]);return;}
+ const legacyMatch=location.hash.match(/^#repo\/([^/]+)$/);
+ if(legacyMatch){location.replace("#repo/"+encodeURIComponent(profile?.username||fallbackUsername)+"/"+legacyMatch[1]);return;}
  $("#repo-page")?.classList.add("hidden");
  if(location.hash==="#profile"||location.hash==="#repositories"){showProfile();return;}
  showDashboard();
