@@ -1,6 +1,6 @@
-# GitHub Workspace
+# GitCore
 
-A responsive GitHub-inspired developer workspace prototype. Supabase provides identity and sessions; a private GitHub repository stores workspace metadata and all repository files.
+GitCore is an independent developer platform for creating, managing, and collaborating on code repositories. It provides repository browsing, file management, branches, issues, pull requests, profiles, and an installable progressive web app.
 
 ## Run locally
 
@@ -10,44 +10,48 @@ A responsive GitHub-inspired developer workspace prototype. Supabase provides id
 
 ## Architecture
 
-- **Application UI:** this repository, `niklas-h1y/Github`.
-- **Identity:** Supabase Auth (email/password, sessions, user UUIDs).
-- **Trusted API:** Supabase Edge Function `github-storage`.
-- **Private storage:** `niklas-h1y/Github-Storage`.
-- **Metadata source of truth:** `.github-workspace/registry.json` in the private storage repository.
+- **Application:** this repository contains the GitCore web application and PWA.
+- **Identity:** Supabase Auth provides email/password authentication, sessions, and user UUIDs.
+- **Trusted API:** the Supabase Edge Function `github-storage` validates users and mediates repository operations.
+- **Private persistence:** the private repository `niklas-h1y/Github-Storage` stores workspace metadata and repository files.
+- **Metadata index:** `.github-workspace/registry.json` in the private storage repository.
 - **File layout:** `<username>/<repository-name>/<relative-file-path>`.
 
-The registry maps immutable Supabase Auth user UUIDs to unique usernames and stores profile fields, repository metadata, visibility, default branches, and stars. Repository file contents live beside those records in the same private GitHub repository. Empty repositories have metadata only; Git creates the username/repository folder path when the first file is committed.
+GitCore uses GitHub's REST API as an infrastructure interface to its private storage repository. GitHub is a backend hosting dependency; GitCore is a separate application with its own name, icon, interface, and product identity.
+
+The registry maps immutable Supabase Auth user UUIDs to unique usernames and stores profile fields, repository metadata, visibility, default branches, and stars. Repository file contents live beside those records in the private storage repository.
 
 ## Security model
 
 - Browser code contains only the Supabase project URL and publishable key.
 - The GitHub fine-grained token is stored only as the Supabase Edge Function secret `GITHUB_TOKEN`.
-- The Edge Function validates Supabase access tokens with Supabase Auth. It derives the owner UUID and username from the private registry; it never trusts a client-supplied owner or storage prefix.
+- The Edge Function validates Supabase access tokens and resolves the owner UUID and username from the private registry. It does not trust a client-supplied owner or storage prefix.
 - Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
-- Creating repositories, updating profiles, starring, and writing/deleting files require a valid Supabase user session. Only the repository owner can write or delete files.
-- Keep `Github-Storage` private. The token needs repository access with **Contents: Read and write** and **Metadata: Read-only**. Never put the token in browser code or commit it.
+- Creating repositories, updating profiles, starring, and writing/deleting files require a valid Supabase user session.
+- Keep `Github-Storage` private. The token needs **Contents: Read and write** and **Metadata: Read-only** permissions. Never put the token in browser code or commit it.
 
 ## Current implementation
 
 - Supabase email/password signup, sign-in, session handling, and sign-out.
-- Username selection during signup; the existing account remains mapped to `niklas-s2013`.
-- Private GitHub registry-backed profiles, repositories, visibility, and stars.
+- Username selection during signup.
+- Private registry-backed profiles, repositories, visibility, and stars.
 - Repository directory browser, nested folder navigation, text-file create/edit, multiple-file and folder upload, and binary download.
-- File writes are limited to 750 KiB per file and create individual commits on the storage repository's `main` branch.
-- Registry updates use GitHub's file SHA as an optimistic concurrency check. Concurrent metadata writes can return a conflict; reload and retry rather than silently overwriting another update.
-- Usernames are currently immutable after signup because changing them safely requires moving the associated storage prefix.
+- Branches and app-managed pull requests.
+- Issues, comments, and repository description editing.
+- Repository limits: 10 repositories per account, 50 MB per repository, and 750 KiB per individual file.
+- PWA manifest, install flow, service worker, and GitCore brand icon.
 
 ## Known limitations
 
-The current storage backend is a shared Git repository, not one native Git repository per workspace repository. Independent branch refs, atomic multi-file commits, repository-scoped commit history, rename/delete UI, issues, pull requests, collaborators, build workers, and Pages publishing remain future work. The UI and backend have not yet been browser-tested end to end.
-
-The previous Supabase `profiles`, `repositories`, `repository_stars` tables and the earlier repository-content tables/bucket are no longer used as app data sources. They have not been dropped as part of this migration.
+The storage backend is a shared Git repository, not one native Git repository per workspace repository. Pull requests are managed by GitCore using isolated refs and registry metadata; they are not GitHub-hosted pull requests. Multi-file merges are not atomic. Browser end-to-end testing and physical-device PWA installation testing have not yet been completed.
 
 ## Project structure
 
-- `index.html` — application shell and dialogs
+- `index.html` — GitCore application shell and dialogs
+- `icon.svg` — GitCore brand icon used by the app and PWA
+- `manifest.webmanifest` — installable app metadata
 - `styles.css` — responsive visual system
-- `app.js` — Supabase Auth client and UI workflows; metadata/file API calls go through `github-storage`
-- `supabase/functions/github-storage/index.ts` — trusted metadata and file API
+- `app.js` — Supabase Auth client and UI workflows
+- `pwa.js` and `service-worker.js` — PWA installation and offline shell
+- `supabase/functions/github-storage/index.ts` — trusted storage API
 - `plans/` — implementation plans and architecture notes
