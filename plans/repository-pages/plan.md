@@ -1,7 +1,7 @@
 # Plan: Repository Pages
 
 ## Goal
-Give every repository a dedicated page with GitHub-style navigation, metadata, and activity context.
+Give every repository a dedicated page with GitCore navigation, metadata, and activity context.
 
 ## Scope
 - Route to a repository using its owner and repository name (for example, `/:owner/:repo`).
@@ -43,4 +43,4 @@ Give every repository a dedicated page with GitHub-style navigation, metadata, a
 - File browsing and issues/PR modules for full tab functionality.
 
 ## Out of scope
-- Git transport, repository cloning, branch protection, and GitHub OAuth/API synchronization.
+- Git transport, repository cloning, branch protection, and external provider OAuth/API synchronization.
