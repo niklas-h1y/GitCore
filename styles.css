@@ -293,3 +293,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pr-branch-line{color:#8b949e;font-size:13px}.pr-actions{display:flex;gap:10px;margin-top:18px}
 #repo-branch-select{max-width:220px;min-width:120px;height:34px;padding:0 10px}
 @media(max-width:600px){.pr-branch-tools{align-items:stretch;flex-direction:column}.pr-branch-tools label{max-width:none}.pr-file-row{align-items:flex-start;flex-direction:column}.pr-actions{flex-wrap:wrap}}
+
+.pr-file-diff-item{border-bottom:1px solid #30363d}.pr-file-diff-item:last-child{border-bottom:0}
+.pr-patch{margin:0;padding:12px 14px;max-height:360px;overflow:auto;white-space:pre;tab-size:2;background:#090d12;color:#c9d1d9;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+.pr-patch-unavailable{margin:0;padding:12px 14px;color:#8b949e;font-size:12px;background:#090d12}
