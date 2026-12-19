@@ -146,7 +146,20 @@ Deno.serve(async (req: Request) => {
   if (!body || typeof body !== "object" || typeof body.action !== "string") return response(400, { error: "Invalid JSON request." });
   const action = body.action;
   const storageCheck = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY);
-  if (!storageCheck.ok) return response(424, { error: "GitHub storage is unavailable to GITHUB_TOKEN. Check that the private Github-Storage repository is selected in the fine-grained token and has Contents read/write and Metadata read-only." });
+  if (!storageCheck.ok) {
+    const githubMessage = typeof storageCheck.data?.message === "string" ? storageCheck.data.message : "No error message returned.";
+    console.error("GitHub storage repository check failed", { status: storageCheck.status, message: githubMessage });
+    return response(424, {
+      error: "GitHub storage access failed.",
+      github_status: storageCheck.status,
+      github_message: githubMessage,
+      hint: storageCheck.status === 404
+        ? "The fine-grained token cannot see Github-Storage. Select that exact private repository under Repository access."
+        : storageCheck.status === 401
+          ? "GITHUB_TOKEN is invalid, expired, or revoked. Replace the Supabase secret with a valid token."
+          : "Check the token's repository permissions: Contents read/write and Metadata read-only."
+    });
+  }
   const loaded = await readRegistry(githubToken);
   if (loaded.error) return response(500, { error: loaded.error });
   const registry = loaded.registry;
