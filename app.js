@@ -190,7 +190,7 @@ function showProfile(){
 }
 on("#top-avatar","click",()=>showProfile());
 on("#sidebar-profile-link","click",e=>{e.preventDefault();showProfile();});
-on("#github-home","click",e=>{e.preventDefault();showDashboard();});
+on("#gitcore-home","click",e=>{e.preventDefault();showDashboard();});
 on("#dashboard-create-repo","click",()=>$("#new-repo").click());
 on("#sidebar-new-repo","click",()=>$("#new-repo").click());
 on("#dashboard-all-repos","click",e=>{e.preventDefault();showProfile();});
