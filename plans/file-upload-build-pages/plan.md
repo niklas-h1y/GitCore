@@ -1,4 +1,4 @@
-# Plan: File Management, Build/Compile, and GitHub Pages
+# Plan: File Management, Build/Compile, and Static Site Publishing
 
 > Work through this plan one checkbox at a time. Implement, verify, and commit each checkbox independently before moving on. Keep this file updated as work is completed.
 
@@ -77,7 +77,7 @@ The `github-storage` Edge Function is deployed (version 4). The repository page 
 - [ ] Store build artifacts separately from source files.
 - [ ] Test successful builds, failures, timeouts, resource limits, and private repository isolation.
 
-## Phase 6 — GitHub Pages-style publishing
+## Phase 6 — static site publishing
 
 - [ ] Define Pages eligibility and visibility rules.
 - [ ] Add Pages settings and source branch/output selection.
