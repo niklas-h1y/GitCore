@@ -1,115 +1,143 @@
-const SUPABASE_URL = "https://txabbzuocgukuazwxefv.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-let currentUser = null;
-let authMode = "signin";
-const $ = (selector) => document.querySelector(selector);
-const on = (selector, event, handler) => { const node = $(selector); if (node) node.addEventListener(event, handler); };
-function toast(message) {
-  const node = $("#toast"); if (!node) return;
-  node.textContent = message; node.classList.add("show");
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => node.classList.remove("show"), 3000);
+const SUPABASE_URL="https://txabbzuocgukuazwxefv.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const $=s=>document.querySelector(s);
+const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
+let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin";
+const fallbackUsername="niklas-h1y";
+function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function toast(message){const el=$("#toast");if(!el)return;el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),3200);}
+function initials(name){return (name||"N").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"N";}
+function openModal(id){$("#"+id)?.classList.remove("hidden");}
+function closeModal(id){$("#"+id)?.classList.add("hidden");}
+document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>closeModal(b.dataset.close)));
+document.querySelectorAll(".modal-backdrop").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)closeModal(m.id);}));
+function setAvatar(node,src,label){if(!node)return;node.innerHTML=src?'<img src="'+escapeHtml(src)+'" alt="Profile avatar">':escapeHtml(initials(label));}
+function updateAuthUI(){const button=$("#auth-button");if(button)button.textContent=user?"Sign out":"Sign in";setAvatar($("#top-avatar"),profile?.avatar_url,profile?.display_name||profile?.username||user?.email||"N");}
+function profileFallback(){return {username:user?.email?.split("@")[0]?.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,39)||fallbackUsername,display_name:"",avatar_url:"",bio:"",location:"",website:""};}
+async function ensureProfile(){
+ if(!user)return null;
+ const {data:existing,error:readError}=await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
+ if(readError)throw readError;
+ if(existing)return existing;
+ let username=(user.user_metadata?.username||user.email?.split("@")[0]||"developer").toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,39);
+ if(username.length<3)username="user-"+user.id.slice(0,8);
+ const row={id:user.id,username,display_name:user.user_metadata?.display_name||"",avatar_url:"",bio:"",location:"",website:""};
+ const {data,error}=await db.from("profiles").insert(row).select().single();
+ if(error){if(error.code==="23505")row.username=username.slice(0,29)+"-"+user.id.slice(0,8);else throw error;
+  const retry=await db.from("profiles").insert(row).select().single();if(retry.error)throw retry.error;return retry.data;}
+ return data;
 }
-function updateAuthUI() {
-  const button = $("#auth-button");
-  if (button) button.textContent = currentUser ? "Sign out" : "Sign in";
-  const label = currentUser?.email?.split("@")[0] || "N";
-  document.querySelectorAll(".top-avatar,.commit-avatar").forEach(node => node.textContent = label.slice(0,1).toUpperCase());
+function renderProfile(){
+ const p=profile||profileFallback(),name=p.display_name||p.username||fallbackUsername;
+ $("#global-username").textContent=p.username||fallbackUsername;
+ $("#profile-display-name").textContent=name;
+ $("#profile-username").textContent=p.username||fallbackUsername;
+ $("#profile-bio").textContent=p.bio||"";
+ $("#profile-bio").classList.toggle("hidden",!p.bio);
+ setAvatar($("#profile-avatar"),p.avatar_url,name);updateAuthUI();
+ const details=[];
+ if(p.location)details.push('<span>⌖ &nbsp;'+escapeHtml(p.location)+'</span>');
+ if(p.website)details.push('<a href="'+escapeHtml(p.website)+'" target="_blank" rel="noopener noreferrer">↗ &nbsp;'+escapeHtml(p.website.replace(/^https?:\/\//,""))+'</a>');
+ $("#profile-details").innerHTML=details.join("");
+ $("#repo-owner").value=p.username||fallbackUsername;
+ $("#edit-display-name").value=p.display_name||"";
+ $("#edit-username").value=p.username||"";
+ $("#edit-bio").value=p.bio||"";
+ $("#edit-location").value=p.location||"";
+ $("#edit-website").value=p.website||"";
+ $("#edit-avatar-url").value=p.avatar_url||"";
 }
-function openAuth() { $("#auth-backdrop")?.classList.remove("hidden"); }
-function closeAuth() { $("#auth-backdrop")?.classList.add("hidden"); }
-function setAuthMode(mode) {
-  authMode = mode;
-  const signup = mode === "signup";
-  if ($("#auth-title")) $("#auth-title").textContent = signup ? "Create your account" : "Sign in to GitHub Workspace";
-  if ($("#auth-description")) $("#auth-description").textContent = signup ? "Create an account to save and manage your repositories." : "Sign in to access your repositories across devices.";
-  if ($("#auth-submit")) $("#auth-submit").textContent = signup ? "Create account" : "Sign in";
-  if ($("#auth-mode")) $("#auth-mode").textContent = signup ? "I already have an account" : "Create account";
-  if ($("#auth-password")) $("#auth-password").autocomplete = signup ? "new-password" : "current-password";
+function timeAgo(date){const seconds=Math.max(0,Math.floor((Date.now()-new Date(date).getTime())/1000));if(seconds<60)return "Updated just now";if(seconds<3600)return "Updated "+Math.floor(seconds/60)+" minutes ago";if(seconds<86400)return "Updated "+Math.floor(seconds/3600)+" hours ago";if(seconds<2592000)return "Updated "+Math.floor(seconds/86400)+" days ago";return "Updated "+Math.floor(seconds/2592000)+" months ago";}
+function languageColor(language){const map={JavaScript:"#f1e05a",TypeScript:"#3178c6",HTML:"#e34c26",CSS:"#563d7c",Python:"#3572A5",Java:"#b07219",Rust:"#dea584",Go:"#00ADD8",Ruby:"#701516",C:"#555555"};return map[language]||"#8b949e";}
+function populateLanguages(){
+ const select=$("#language-filter"),selected=select.value;
+ const langs=[...new Set(repositories.map(r=>r.language).filter(Boolean))].sort();
+ select.innerHTML='<option value="all">Language</option>'+langs.map(l=>'<option value="'+escapeHtml(l)+'">'+escapeHtml(l)+'</option>').join("");
+ if(langs.includes(selected))select.value=selected;
 }
-async function refreshSession() {
-  const { data } = await supabaseClient.auth.getSession();
-  currentUser = data.session?.user || null; updateAuthUI();
+function renderRepositories(){
+ const query=$("#repo-search").value.trim().toLowerCase(),type=$("#type-filter").value,language=$("#language-filter").value,sort=$("#sort-filter").value;
+ let rows=repositories.filter(r=>(!query||r.name.toLowerCase().includes(query)||(r.description||"").toLowerCase().includes(query))&&(type==="all"||r.visibility===type)&&(language==="all"||r.language===language));
+ rows.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="created"?new Date(b.created_at)-new Date(a.created_at):new Date(b.updated_at)-new Date(a.updated_at));
+ $("#repo-count").textContent=repositories.length;
+ $("#repository-list").innerHTML=rows.map(r=>'<article class="repository-item"><div><a class="repository-name" href="#repo/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><span class="visibility-badge">'+(r.visibility==="private"?"Private":"Public")+'</span>'+(r.description?'<p class="repository-description">'+escapeHtml(r.description)+'</p>':'')+'<div class="repository-meta">'+(r.language?'<span><i class="language-dot" style="background:'+languageColor(r.language)+'"></i>'+escapeHtml(r.language)+'</span>':'')+'<span>'+timeAgo(r.updated_at)+'</span></div></div><button class="repo-star-button" data-star="'+r.id+'">'+(starredIds.has(r.id)?"★ Starred":"☆ Star")+'</button></article>').join("");
+ $("#empty-state").classList.toggle("hidden",rows.length!==0);
+ $("#repository-list").classList.toggle("hidden",rows.length===0);
+ document.querySelectorAll("[data-star]").forEach(btn=>btn.addEventListener("click",()=>toggleStar(btn.dataset.star)));
 }
-async function handleAuth(event) {
-  event.preventDefault();
-  const email = $("#auth-email").value.trim();
-  const password = $("#auth-password").value;
-  const button = $("#auth-submit"); button.disabled = true;
-  try {
-    if (authMode === "signup") {
-      const { data, error } = await supabaseClient.auth.signUp({ email, password });
-      if (error) throw error;
-      if (data.session) { currentUser = data.user; updateAuthUI(); closeAuth(); toast("Account created."); }
-      else { toast("Check your email to confirm your account, then sign in."); setAuthMode("signin"); }
-    } else {
-      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      currentUser = data.user; updateAuthUI(); closeAuth(); toast("Signed in successfully.");
-    }
-  } catch (error) { toast(error.message || "Authentication failed."); }
-  finally { button.disabled = false; }
+async function loadRepositories(){
+ $("#repository-list").innerHTML='<div class="repo-loading">Loading repositories...</div>';
+ let query=db.from("repositories").select("id,owner_id,name,description,visibility,default_branch,language,created_at,updated_at");
+ if(profileOwnerId)query=query.eq("owner_id",profileOwnerId);else query=query.eq("owner_id","00000000-0000-0000-0000-000000000000");
+ const {data,error}=await query.order("updated_at",{ascending:false});
+ if(error){$("#repository-list").innerHTML='<div class="repo-loading">Could not load repositories: '+escapeHtml(error.message)+'</div>';return;}
+ repositories=data||[];
+ starredIds=new Set();
+ if(user&&repositories.length){const {data:stars}=await db.from("repository_stars").select("repository_id").eq("user_id",user.id).in("repository_id",repositories.map(r=>r.id));(stars||[]).forEach(s=>starredIds.add(s.repository_id));}
+ populateLanguages();renderRepositories();
 }
-function showView(view) {
-  const overview = $("#view-overview"), placeholder = $("#view-placeholder");
-  const isOverview = view === "overview";
-  overview?.classList.toggle("hidden", !isOverview);
-  placeholder?.classList.toggle("hidden", isOverview);
-  document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === view));
-  if (!isOverview) {
-    const item = document.querySelector('[data-view="' + view + '"]');
-    const label = item?.textContent.trim() || view;
-    if ($("#placeholder-title")) $("#placeholder-title").textContent = label;
-    if ($("#placeholder-description")) $("#placeholder-description").textContent = label + " will be added in a later feature phase. The repository design is being completed first.";
-  }
+async function loadPage(){
+ try{
+  if(user){profile=await ensureProfile();profileOwnerId=user.id;}
+  else {profile=null;profileOwnerId=null;}
+  renderProfile();await loadRepositories();
+ }catch(error){toast(error.message||"Unable to load profile.");}
 }
-document.querySelectorAll(".nav-item").forEach(item => item.addEventListener("click", event => {
-  event.preventDefault(); showView(item.dataset.view);
+async function toggleStar(id){
+ if(!user){openModal("auth-modal");toast("Sign in to star repositories.");return;}
+ const already=starredIds.has(id);
+ const result=already?await db.from("repository_stars").delete().eq("repository_id",id).eq("user_id",user.id):await db.from("repository_stars").insert({repository_id:id,user_id:user.id});
+ if(result.error){toast(result.error.message);return;}
+ if(already)starredIds.delete(id);else starredIds.add(id);renderRepositories();
+}
+function setAuthMode(mode){authMode=mode;const signup=mode==="signup";$("#auth-title").textContent=signup?"Create your account":"Sign in to GitHub Workspace";$("#auth-description").textContent=signup?"Create an account to build your profile and repositories.":"Sign in to manage your profile and repositories.";$("#auth-submit").textContent=signup?"Create account":"Sign in";$("#auth-mode").textContent=signup?"I already have an account":"Create account";$("#auth-password").autocomplete=signup?"new-password":"current-password";}
+on("#auth-button","click",async()=>{
+ if(!user){openModal("auth-modal");return;}
+ const {error}=await db.auth.signOut();if(error){toast(error.message);return;}user=null;profile=null;profileOwnerId=null;repositories=[];renderProfile();await loadRepositories();updateAuthUI();toast("Signed out.");
+});
+on("#auth-mode","click",()=>setAuthMode(authMode==="signin"?"signup":"signin"));
+on("#auth-form","submit",async e=>{
+ e.preventDefault();const button=$("#auth-submit");button.disabled=true;
+ try{
+  const email=$("#auth-email").value.trim(),password=$("#auth-password").value;
+  const result=authMode==="signup"?await db.auth.signUp({email,password}):await db.auth.signInWithPassword({email,password});
+  if(result.error)throw result.error;
+  if(authMode==="signup"&&!result.data.session){toast("Check your email to confirm your account, then sign in.");setAuthMode("signin");}
+  else{user=result.data.user;closeModal("auth-modal");await loadPage();toast(authMode==="signup"?"Account created.":"Signed in.");}
+ }catch(error){toast(error.message||"Authentication failed.");}
+ finally{button.disabled=false;}
+});
+on("#new-repo","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to create a repository.");return;}$("#repo-owner").value=profile?.username||fallbackUsername;openModal("repo-modal");});
+on("#empty-new-repo","click",()=>$("#new-repo").click());
+on("#global-create","click",()=>$("#new-repo").click());
+on("#repo-form","submit",async e=>{
+ e.preventDefault();if(!user){toast("Sign in first.");return;}
+ const button=$("#create-repo-submit");button.disabled=true;
+ const payload={owner_id:user.id,name:$("#repo-name").value.trim(),description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value,default_branch:"main"};
+ const {error}=await db.from("repositories").insert(payload);
+ button.disabled=false;
+ if(error){toast(error.code==="23505"?"You already have a repository with that name.":error.message);return;}
+ closeModal("repo-modal");$("#repo-form").reset();await loadRepositories();toast("Repository created as "+payload.visibility+".");
+});
+on("#edit-profile","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to edit your profile.");return;}openModal("profile-modal");});
+on("#profile-form","submit",async e=>{
+ e.preventDefault();if(!user)return;
+ const button=$("#save-profile");button.disabled=true;
+ const payload={id:user.id,username:$("#edit-username").value.trim().toLowerCase(),display_name:$("#edit-display-name").value.trim(),bio:$("#edit-bio").value.trim(),location:$("#edit-location").value.trim(),website:$("#edit-website").value.trim(),avatar_url:$("#edit-avatar-url").value.trim(),updated_at:new Date().toISOString()};
+ const {data,error}=await db.from("profiles").upsert(payload,{onConflict:"id"}).select().single();
+ button.disabled=false;
+ if(error){toast(error.code==="23505"?"That username is already taken.":error.message);return;}
+ profile=data;renderProfile();closeModal("profile-modal");toast("Profile updated.");
+});
+["#repo-search","#type-filter","#language-filter","#sort-filter"].forEach(s=>on(s,"input",renderRepositories));
+document.querySelectorAll(".profile-tab").forEach(tab=>tab.addEventListener("click",e=>{
+ e.preventDefault();document.querySelectorAll(".profile-tab").forEach(t=>t.classList.toggle("active",t===tab));
+ const isRepos=tab.dataset.tab==="repositories";$("#repositories-view").classList.toggle("hidden",!isRepos);$("#profile-placeholder").classList.toggle("hidden",isRepos);$("#placeholder-heading").textContent=tab.querySelector("span").textContent;
 }));
-on("#back-overview","click",() => showView("overview"));
-on("#auth-button","click",async () => {
-  if (!currentUser) { openAuth(); return; }
-  const { error } = await supabaseClient.auth.signOut();
-  if (error) { toast(error.message); return; }
-  currentUser = null; updateAuthUI(); toast("Signed out.");
-});
-on("#auth-close","click",closeAuth);
-on("#auth-backdrop","click",event => { if (event.target.id === "auth-backdrop") closeAuth(); });
-on("#auth-mode","click",() => setAuthMode(authMode === "signin" ? "signup" : "signin"));
-on("#auth-form","submit",handleAuth);
-function openRepoModal() {
-  if (!currentUser) { openAuth(); toast("Sign in before creating a repository."); return; }
-  $("#modal-backdrop")?.classList.remove("hidden");
-}
-function closeRepoModal() { $("#modal-backdrop")?.classList.add("hidden"); $("#repo-form")?.reset(); }
-on("#new-repo","click",openRepoModal);
-on("#close-modal","click",closeRepoModal);
-on("#cancel-modal","click",closeRepoModal);
-on("#modal-backdrop","click",event => { if (event.target.id === "modal-backdrop") closeRepoModal(); });
-on("#repo-form","submit",async event => {
-  event.preventDefault();
-  if (!currentUser) { closeRepoModal(); openAuth(); return; }
-  const button = event.submitter; button.disabled = true;
-  const { error } = await supabaseClient.from("repositories").insert({
-    owner_id: currentUser.id,
-    name: $("#repo-name").value.trim(),
-    description: $("#repo-description").value.trim(),
-    visibility: $("#repo-visibility").value.toLowerCase(),
-    default_branch: "main"
-  });
-  button.disabled = false;
-  if (error) { toast(error.code === "23505" ? "A repository with that name already exists." : error.message); return; }
-  closeRepoModal(); toast("Repository created and saved to Supabase.");
-});
-on("#global-search","keydown",event => {
-  if (event.key === "Enter") toast("Repository search will be connected in the next feature phase.");
-});
-on("#mobile-menu","click",() => toast("Navigation menu"));
-on("#view-all-repos","click",() => toast("Repository file navigation is coming in the next phase."));
-on("#language-filter","click",() => toast("Language filters will be connected in a later phase."));
-document.addEventListener("keydown",event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); $("#global-search")?.focus(); }
-  if (event.key === "Escape") { closeAuth(); closeRepoModal(); }
-});
-supabaseClient.auth.onAuthStateChange((_event,session) => { currentUser = session?.user || null; updateAuthUI(); });
-refreshSession();
+on("#mobile-menu","click",()=>toast("Use the profile tabs to navigate."));
+on("#global-search","keydown",e=>{if(e.key==="Enter"){const q=e.target.value.toLowerCase();$("#repo-search").value=q;renderRepositories();$("#repo-search").focus();}});
+on("#status-button","click",()=>toast("Profile status editing will be added later."));
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#global-search").focus();}if(e.key==="Escape")document.querySelectorAll(".modal-backdrop").forEach(m=>m.classList.add("hidden"));});
+db.auth.onAuthStateChange((_event,session)=>{const next=session?.user||null;if(next?.id!==user?.id){user=next;loadPage();}else updateAuthUI();});
+(async()=>{const {data}=await db.auth.getSession();user=data.session?.user||null;await loadPage();})();
