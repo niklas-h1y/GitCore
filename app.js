@@ -30,7 +30,7 @@ async function ensureProfile(){
 }
 function renderProfile(){
  const p=profile||profileFallback(),name=p.display_name||p.username||fallbackUsername;
- $("#global-username").textContent=p.username||fallbackUsername;
+ $("#global-username").textContent=$("#profile-view")?.classList.contains("hidden")?"Dashboard":(p.username||fallbackUsername);
  $("#profile-display-name").textContent=name;
  $("#profile-username").textContent=p.username||fallbackUsername;
  $("#profile-bio").textContent=p.bio||"";
@@ -75,7 +75,7 @@ async function loadRepositories(){
  repositories=data||[];
  starredIds=new Set();
  if(user&&repositories.length){const {data:stars}=await db.from("repository_stars").select("repository_id").eq("user_id",user.id).in("repository_id",repositories.map(r=>r.id));(stars||[]).forEach(s=>starredIds.add(s.repository_id));}
- populateLanguages();renderRepositories();
+ populateLanguages();renderRepositories();renderDashboard();
 }
 async function loadPage(){
  try{
@@ -146,3 +146,41 @@ on("#status-button","click",()=>toast("Profile status editing will be added late
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#global-search").focus();}if(e.key==="Escape")document.querySelectorAll(".modal-backdrop").forEach(m=>m.classList.add("hidden"));});
 db.auth.onAuthStateChange((_event,session)=>{const next=session?.user||null;if(next?.id!==user?.id){user=next;loadPage();}else updateAuthUI();});
 (async()=>{const {data}=await db.auth.getSession();user=data.session?.user||null;await loadPage();})();
+
+function renderDashboard(){
+ const list=$("#dashboard-repo-list"),recent=$("#recent-repositories");
+ if(!list||!recent)return;
+ const sorted=[...repositories].sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
+ list.innerHTML=sorted.slice(0,8).map(r=>'<a class="dashboard-repo-link" href="#repo/'+encodeURIComponent(r.name)+'"><span class="dashboard-repo-avatar">'+escapeHtml(initials(profile?.username||fallbackUsername))+'</span><span>' +escapeHtml(profile?.username||fallbackUsername)+'/'+escapeHtml(r.name)+'</span></a>').join("")||'<div class="sidebar-loading">No repositories yet.</div>';
+ recent.innerHTML=sorted.slice(0,4).map(r=>'<article class="recent-repo-card"><a href="#repo/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><p>'+escapeHtml(r.description||"No description provided.")+'</p><small>'+(r.visibility==="private"?"🔒 Private":"◉ Public")+(r.language?" · "+escapeHtml(r.language):"")+'</small></article>').join("")||'<div class="recent-repo-card"><p>Create a repository to see it here.</p></div>';
+}
+function showDashboard(){
+ $("#dashboard-view")?.classList.remove("hidden");
+ $("#profile-view")?.classList.add("hidden");
+ $(".profile-tabs")?.classList.add("hidden");
+ $("#global-username").textContent="Dashboard";
+}
+function showProfile(){
+ $("#dashboard-view")?.classList.add("hidden");
+ $("#profile-view")?.classList.remove("hidden");
+ $(".profile-tabs")?.classList.remove("hidden");
+ $("#global-username").textContent=profile?.username||fallbackUsername;
+ document.querySelectorAll(".profile-tab").forEach(t=>t.classList.toggle("active",t.dataset.tab==="repositories"));
+ $("#repositories-view").classList.remove("hidden");
+ $("#profile-placeholder").classList.add("hidden");
+}
+on("#top-avatar","click",()=>showProfile());
+on("#sidebar-profile-link","click",e=>{e.preventDefault();showProfile();});
+on("#github-home","click",e=>{e.preventDefault();showDashboard();});
+on("#dashboard-create-repo","click",()=>$("#new-repo").click());
+on("#sidebar-new-repo","click",()=>$("#new-repo").click());
+on("#dashboard-all-repos","click",e=>{e.preventDefault();showProfile();});
+on("#dismiss-pin-tip","click",()=>$("#pin-tip").classList.add("hidden"));
+on("#sidebar-repo-search","click",()=>{showProfile();$("#repo-search").focus();});
+document.querySelectorAll("[data-dashboard-tab]").forEach(tab=>tab.addEventListener("click",e=>{
+ e.preventDefault();document.querySelectorAll("[data-dashboard-tab]").forEach(t=>t.classList.toggle("selected",t===tab));
+ $("#dashboard-section-title").textContent=tab.dataset.dashboardTab==="feed"?"Feed":"Pull requests";
+ if(tab.dataset.dashboardTab==="feed")$("#dashboard-activity").innerHTML='<div class="dashboard-empty-card"><div class="empty-card-icon">◎</div><h2>Your feed is quiet</h2><p>Activity from repositories and people you follow will appear here.</p></div>';
+ else $("#dashboard-activity").innerHTML='<div class="dashboard-empty-card"><div class="empty-card-icon">⑂</div><h2>Your work starts here</h2><p>When you create or participate in pull requests, they will appear here.</p><button id="dashboard-create-repo">Create a repository</button></div>';
+ on("#dashboard-create-repo","click",()=>$("#new-repo").click());
+}));
