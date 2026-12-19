@@ -17,27 +17,27 @@ Turn repository pages into a usable source-code workflow: users can add files in
 
 ## Architecture decisions
 
-- [ ] Define and document the repository content model: repository -> branches -> commits -> immutable tree snapshots -> file blobs.
-- [ ] Choose blob storage for small text files versus Supabase Storage for larger/binary files; document limits and thresholds.
-- [ ] Define maximum upload size, total request size, file count per upload, and directory depth.
-- [ ] Define path normalization that rejects absolute paths, traversal, null bytes, and invalid names.
-- [ ] Define a shared authorization contract: every read/write/build/deploy operation resolves the repository and verifies access server-side.
-- [ ] Decide how build jobs and deployment artifacts are represented, retained, and cleaned up.
-- [ ] Document supported languages/build systems and explicitly list unsupported or unsafe build features.
+- [x] Define and document the repository content model: repository -> branches -> commits -> immutable tree snapshots -> file blobs. See `architecture.md`.
+- [x] Choose blob storage for small text files versus Supabase Storage for larger/binary files; document limits and thresholds. All file bytes use private Supabase Storage; Postgres stores metadata.
+- [x] Define maximum upload size, total request size, file count per upload, and directory depth: 50 MiB/file, 100 MiB/batch, 100 files, 20 path segments.
+- [x] Define path normalization that rejects absolute paths, traversal, backslashes, control characters, invalid names, paths over 1,024 bytes, and depth over 20.
+- [x] Define a shared authorization contract: RLS scopes reads/writes to public repositories or their owner; the commit RPC verifies ownership and branch head server-side.
+- [x] Decide how build jobs and deployment artifacts are represented, retained, and cleaned up. See `architecture.md` (implementation remains in later phases).
+- [x] Document supported languages/build systems and explicitly list unsupported or unsafe build features. See `architecture.md` (build runner not yet implemented).
 
 ## Phase 1 — Repository storage foundation
 
-- [ ] Create schema for branches and branch heads, including a default branch for each repository.
-- [ ] Create immutable commit metadata with parent commit, tree reference, message, author, and timestamp.
-- [ ] Create tree/directory-entry records mapping normalized paths to blobs or subtrees.
-- [ ] Create blob metadata with content hash, byte size, MIME type, and storage location.
-- [ ] Add indexes, foreign keys, uniqueness constraints, and cascade behavior.
-- [ ] Enable RLS on every exposed table and write owner-authorized insert/update/delete policies.
-- [ ] Add public-read policies only for content belonging to public repositories.
-- [ ] Verify private repository content cannot be read or modified by anonymous users or another account.
-- [ ] Add transactional server-side operations for creating commits and advancing branch heads safely.
-- [ ] Add storage policies for private/public blobs; never expose service-role credentials in frontend code.
-- [ ] Test authorization, duplicate paths, invalid paths, missing blobs, and cross-repository references.
+- [x] Create schema for branches and branch heads, including a default branch for each repository; existing repositories are backfilled and new repositories receive a default branch.
+- [x] Create immutable commit metadata with parent commit, tree reference, message, author, and timestamp.
+- [x] Create tree/directory-entry records mapping normalized file paths to blobs; directories are implicit from path segments.
+- [x] Create blob metadata with content hash, byte size, MIME type, and Storage object location.
+- [x] Add indexes, foreign keys, uniqueness constraints, and cascade behavior.
+- [x] Enable RLS on every exposed table and add owner-authorized policies; historical commits, trees, entries, and blobs are immutable.
+- [x] Add public-read policies only for content belonging to public repositories.
+- [x] Verify private repository content is hidden from anonymous and simulated second-account reads; unauthorized writes are rejected.
+- [x] Add transactional server-side operations for creating commits and advancing branch heads safely, with branch locking and expected-head concurrency checks.
+- [x] Add private-bucket Storage policies for public/private repository visibility and owner-only uploads; no service-role credentials are used by the client.
+- [x] Test authorization, duplicate paths, invalid/traversal paths, missing blobs, and cross-repository references.
 
 ## Phase 2 — Browse and create files
 
