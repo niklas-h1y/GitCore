@@ -133,8 +133,8 @@ async function ensureRepoStats(token: string, owner: RegistryUser, repo: Repo) {
   const stats = raw ? parseJson(raw) : null;
   if (!stats || typeof stats !== "object" || Array.isArray(stats)) return { ok: false, error: "RepoStats.json is invalid for " + repo.name + "; refusing to overwrite it." };
   const defaults = repoStatsDefaults(repo);
-  const merged = { ...defaults, ...stats, schema_version: 1, repository_id: repo.id, name: repo.name };
-  if (typeof merged.description !== "string") merged.description = repo.description || "";
+  const merged = { ...stats, ...defaults, schema_version: 1, repository_id: repo.id, name: repo.name,
+    description: typeof stats.description === "string" ? stats.description.slice(0, 500) : (repo.description || "") };
   const descriptionChanged = repo.description !== merged.description;
   const normalized = JSON.stringify(merged, null, 2) + "\n";
   const oldNormalized = JSON.stringify(stats, null, 2) + "\n";
@@ -282,7 +282,7 @@ Deno.serve(async (req: Request) => {
     const stats = repoStatsDefaults(repo);
     const statsPath = repoStatsPath(owner, repo);
     const statsCreated = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(statsPath), {
-      method: "PUT", body: JSON.stringify({ message: "Add managed repository statistics", content: base64FromUtf8(JSON.stringify(stats, null, 2) + "\\n"), branch: "main" }),
+      method: "PUT", body: JSON.stringify({ message: "Add managed repository statistics", content: base64FromUtf8(JSON.stringify(stats, null, 2) + "\n"), branch: "main" }),
     });
     if (!statsCreated.ok) { owner.repositories.pop(); return response(502, { error: "Could not create RepoStats.json for this repository. No repository was created." }); }
     const saved = await writeRegistry(githubToken, registry, registrySha);
@@ -308,7 +308,7 @@ Deno.serve(async (req: Request) => {
     if (!stats || typeof stats !== "object" || Array.isArray(stats)) return response(502, { error: "RepoStats.json is invalid; refusing to overwrite it." });
     const nextStats = { ...repoStatsDefaults(repo), ...stats, description, updated_at: new Date().toISOString() };
     const savedStats = await githubRequest(githubToken, statsUrl, { method: "PUT", body: JSON.stringify({
-      message: "Update repository description", content: base64FromUtf8(JSON.stringify(nextStats, null, 2) + "\\n"),
+      message: "Update repository description", content: base64FromUtf8(JSON.stringify(nextStats, null, 2) + "\n"),
       sha: current.data.sha, branch: "main",
     }) });
     if (!savedStats.ok) return response(savedStats.status === 409 ? 409 : 502, { error: "Could not save RepoStats.json. Reload and retry." });
@@ -474,14 +474,14 @@ Deno.serve(async (req: Request) => {
       if (!result.ok) return response(result.status === 403 ? 429 : 502, { error: "GitHub could not list this directory." });
       if (!Array.isArray(result.data)) return response(400, { error: "The requested path is a file, not a directory." });
       return response(200, { entries: result.data.filter((entry: Record<string, unknown>) =>
-        !(relativePath === "" && entry.name === "RepoStats.json")
+        !(relativePath === "" && String(entry.name).toLowerCase() === "repostats.json")
       ).map((entry: Record<string, unknown>) => ({
         name: entry.name, path: typeof entry.path === "string" ? entry.path.slice(prefix.length + 1) : "",
         type: entry.type, size: entry.size, sha: entry.sha,
       })), branch: repo.default_branch });
     }
     if (!relativePath) return response(400, { error: "A file path is required for this action." });
-    if (relativePath.toLowerCase() === "repostats.json") return response(403, { error: "RepoStats.json is a reserved system file and cannot be viewed or changed manually." });
+    if (relativePath.split("/").pop()?.toLowerCase() === "repostats.json") return response(403, { error: "RepoStats.json is a reserved system file and cannot be viewed or changed manually." });
 
     if (action === "read") {
       const result = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
