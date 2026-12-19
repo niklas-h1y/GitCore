@@ -306,7 +306,7 @@ Deno.serve(async (req: Request) => {
     const raw = textFromBase64(current.data.content);
     const stats = raw ? parseJson(raw) : null;
     if (!stats || typeof stats !== "object" || Array.isArray(stats)) return response(502, { error: "RepoStats.json is invalid; refusing to overwrite it." });
-    const nextStats = { ...repoStatsDefaults(repo), ...stats, description, updated_at: new Date().toISOString() };
+    const nextStats = { ...stats, ...repoStatsDefaults(repo), description, updated_at: new Date().toISOString() };
     const savedStats = await githubRequest(githubToken, statsUrl, { method: "PUT", body: JSON.stringify({
       message: "Update repository description", content: base64FromUtf8(JSON.stringify(nextStats, null, 2) + "\n"),
       sha: current.data.sha, branch: "main",
