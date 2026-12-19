@@ -306,11 +306,12 @@ Deno.serve(async (req: Request) => {
       const compare = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/compare/" + encodeURIComponent(base.ref) + "..." + encodeURIComponent(head.ref));
       if (!compare.ok || !Array.isArray(compare.data?.files)) return response(502, { error: "Could not compare the selected branches." });
       const prefix = owner!.username + "/" + repo.name + "/";
-      const files = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix)).slice(0, 50).map((file: any) => ({
+      const files = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix)).map((file: any) => ({
         path: file.filename.slice(prefix.length), status: file.status, additions: file.additions, deletions: file.deletions,
-        changes: file.changes, patch: typeof file.patch === "string" ? file.patch.slice(0, 12000) : null,
+        changes: file.changes, patch: typeof file.patch === "string" ? file.patch.slice(0, 4000) : null,
       }));
       if (!files.length) return response(409, { error: "There are no file changes between these branches to review." });
+      if (files.length > 20) return response(413, { error: "A pull request can currently include up to 20 changed files." });
       const now = new Date().toISOString();
       const pull = { id: crypto.randomUUID(), number: repo.next_pull_number++, title, body: description, state: "open", author_id: user.id, author_username: registry.users[user.id].username, head: { name: head.name, ref: head.ref }, base: { name: base.name, ref: base.ref }, created_at: now, updated_at: now, merged_at: null, files };
       repo.pull_requests.push(pull);
@@ -330,7 +331,8 @@ Deno.serve(async (req: Request) => {
       const compare = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/compare/" + encodeURIComponent(pull.base.ref) + "..." + encodeURIComponent(pull.head.ref));
       if (!compare.ok || !Array.isArray(compare.data?.files)) return response(502, { error: "Could not calculate the merge changes." });
       const prefix = owner!.username + "/" + repo.name + "/";
-      const changed = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix)).slice(0, 50);
+      const changed = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix));
+      if (changed.length > 20) return response(413, { error: "This pull request exceeds the 20-file merge limit." });
       for (const file of changed) {
         const path = file.filename;
         const contentsUrl = "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(path);
