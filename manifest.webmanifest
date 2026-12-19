@@ -1,19 +1,36 @@
 {
   "id": "./",
-  "name": "GitHub Workspace",
-  "short_name": "GitHub",
-  "description": "A GitHub-inspired workspace to create, manage, and collaborate on repositories.",
+  "name": "GitCore",
+  "short_name": "GitCore",
+  "description": "An independent developer platform to create, manage, and collaborate on code repositories.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
   "background_color": "#0d1117",
   "theme_color": "#0d1117",
-  "categories": ["developer", "productivity", "utilities"],
+  "categories": [
+    "developer",
+    "productivity",
+    "utilities"
+  ],
   "icons": [
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
   ]
 }
