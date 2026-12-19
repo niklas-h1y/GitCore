@@ -204,3 +204,38 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .repository-item{grid-template-columns:minmax(0,1fr)}
  .repo-star-button{justify-self:start}
 }
+
+
+/* Repository metadata page */
+.repo-page{max-width:1440px;margin:0 auto;padding:28px 32px 60px;color:#e6edf3}
+.repo-breadcrumb{display:flex;align-items:center;gap:8px;color:#8b949e;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.repo-breadcrumb a{color:#58a6ff}.repo-breadcrumb strong{color:#e6edf3}
+.repo-page-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:24px 0 20px}
+.repo-page-toolbar h1{font-size:25px;line-height:1.25;margin:0;font-weight:600;overflow-wrap:anywhere}
+.repo-page-toolbar p{margin:8px 0 0;color:#8b949e;font-size:14px;overflow-wrap:anywhere}
+.repo-page-actions{display:flex;gap:8px;flex-shrink:0}
+.repo-page-tabs{height:48px;display:flex;align-items:stretch;gap:8px;border-bottom:1px solid #30363d;overflow-x:auto;white-space:nowrap}
+.repo-page-tabs a{display:flex;align-items:center;padding:0 12px;color:#c9d1d9;font-size:13px;border-bottom:2px solid transparent}
+.repo-page-tabs a.active{color:#e6edf3;border-bottom-color:#f78166;font-weight:600}
+.repo-page-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding-top:22px}
+.repo-page-main{min-width:0}
+.repo-branch-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.repo-branch-toolbar button{font-size:12px;padding:7px 10px}
+.repo-page-spacer{flex:1}
+.repo-branch-toolbar button:disabled{opacity:.55;cursor:not-allowed}
+.repo-empty-files{border:1px solid #30363d;border-radius:8px;background:#0d1117;text-align:center;padding:46px 24px;margin-top:12px}
+.repo-empty-icon{font-size:34px;color:#8b949e}
+.repo-empty-files h2{font-size:20px;margin:12px 0 8px}
+.repo-empty-files>p{color:#8b949e;font-size:13px;margin:0 auto;max-width:520px;line-height:1.6}
+.repo-quickstart{margin:28px auto 0;padding:18px;border:1px solid #30363d;border-radius:7px;text-align:left;max-width:620px}
+.repo-quickstart p{color:#8b949e;font-size:13px}
+.repo-quickstart code{display:block;white-space:normal;overflow-wrap:anywhere;padding:10px;background:#010409;border:1px solid #30363d;border-radius:5px;color:#e6edf3;font-size:12px}
+.repo-page-about{border:1px solid #30363d;border-radius:8px;padding:16px;height:max-content}
+.repo-page-about h2{font-size:16px;margin:0 0 12px}
+.repo-page-about h3{font-size:13px;margin:14px 0 10px}
+.repo-page-about>p{font-size:13px;color:#8b949e;line-height:1.5}
+.repo-page-about hr{border:0;border-top:1px solid #30363d;margin:14px 0}
+.repo-about-line{font-size:12px;color:#8b949e;margin:10px 0;overflow-wrap:anywhere}
+.repo-about-line strong{color:#e6edf3}
+@media(max-width:800px){.repo-page{padding:20px 16px 40px}.repo-page-body{grid-template-columns:minmax(0,1fr)}.repo-page-about{order:-1}.repo-page-toolbar h1{font-size:21px}}
+@media(max-width:480px){.repo-page{padding:16px 12px 32px}.repo-page-toolbar{padding:18px 0 14px;flex-direction:column}.repo-page-tabs{gap:0}.repo-page-tabs a{padding:0 9px;font-size:12px}.repo-empty-files{padding:30px 14px}.repo-branch-toolbar{gap:6px}.repo-branch-toolbar button{padding:6px 8px}}
