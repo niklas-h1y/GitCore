@@ -34,25 +34,9 @@ function formatUpdated(value) {
   return date.toLocaleDateString();
 }
 function renderRepos(query = "") {
-  const filtered = repos.filter(repo => {
-    const matchesQuery = (repo.name + " " + (repo.description || "") + " " + (repo.language || "")).toLowerCase().includes(query.toLowerCase());
-    const matchesLanguage = activeLanguage === "All languages" || (repo.language || "Other") === activeLanguage;
-    return matchesQuery && matchesLanguage;
-  });
-  repoList.innerHTML = filtered.length ? filtered.map(repo => {
-    const starred = starredIds.has(repo.id);
-    const color = ({JavaScript:"js", TypeScript:"ts", CSS:"css", HTML:"html", Python:"python"})[repo.language] || "";
-    return `
-      <article class="repo-row">
-        <div class="repo-icon">▤</div>
-        <div class="repo-info">
-          <div class="repo-name-line"><a class="repo-name" href="#repository/${encodeURIComponent(repo.name)}" data-repo="${escapeHtml(repo.id)}">${escapeHtml(repo.name)}</a><span class="visibility">${repo.visibility === "private" ? "Private" : "Public"}</span></div>
-          <p class="repo-description">${escapeHtml(repo.description || "No description provided.")}</p>
-          <div class="repo-meta"><span><i class="language-dot ${color}"></i>${escapeHtml(repo.language || "Other")}</span><span>Updated ${formatUpdated(repo.updated_at)}</span></div>
-        </div>
-        <button class="repo-star ${starred ? "starred" : ""}" data-star="${escapeHtml(repo.id)}" aria-label="Star ${escapeHtml(repo.name)}">${starred ? "★ Starred" : "☆ Star"}</button>
-      </article>`;
-  }).join("") : '<div class="empty-state">No repositories yet. Sign in and create your first repository.</div>';
+  // The repository page is currently a visual-first recreation of GitHub.
+  // Keep the repository file listing visible while backend-driven repo discovery
+  // is scheduled for a later implementation phase.
   $("#stat-repos").textContent = repos.length;
   $("#repo-count").textContent = repos.length;
 }
