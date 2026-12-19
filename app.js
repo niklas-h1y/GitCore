@@ -3,7 +3,7 @@ const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
-let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false;
+let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false;
 const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-s2013";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function toast(message){const el=$("#toast");if(!el)return;el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),3200);}
@@ -225,6 +225,7 @@ async function showRepository(name){
  const star=$("#repo-page-star");
  star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
+ currentRepository=repo;currentRepositoryPath="";await loadRepositoryFiles(repo,"");
 }
 function routeFromHash(){
  if(!appReady)return;
@@ -237,3 +238,89 @@ function routeFromHash(){
 window.addEventListener("hashchange",routeFromHash);
 
 routeFromHash();
+
+
+function formatFileSize(bytes){
+ const n=Number(bytes)||0;if(n<1024)return n+" B";if(n<1024*1024)return (n/1024).toFixed(1)+" KB";return (n/1024/1024).toFixed(1)+" MB";
+}
+function showFileBrowserError(message){
+ $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
+ $("#repo-file-list").innerHTML='<div class="repo-file-error">'+escapeHtml(message)+'</div>';
+}
+async function loadRepositoryFiles(repo,path=""){
+ currentRepository=repo;currentRepositoryPath=path;
+ $("#repo-file-list").innerHTML='<div class="repo-file-loading">Loading files...</div>';
+ $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list",repository_id:repo.id,path}});
+ if(error||data?.error){showFileBrowserError(data?.error||error?.message||"Could not load repository files.");return;}
+ const entries=Array.isArray(data?.entries)?data.entries:[];
+ entries.sort((a,b)=>(a.type===b.type?String(a.name).localeCompare(String(b.name)):a.type==="dir"?-1:1));
+ const parts=path?path.split("/").filter(Boolean):[];
+ const crumbs=['<button data-crumb="" class="repo-path-crumb">root</button>'];
+ let acc="";
+ parts.forEach(part=>{acc=acc?acc+"/"+part:part;crumbs.push('<span>/</span><button data-crumb="'+escapeHtml(acc)+'" class="repo-path-crumb">'+escapeHtml(part)+'</button>');});
+ $("#repo-path-bar").innerHTML=crumbs.join("");
+ document.querySelectorAll("[data-crumb]").forEach(button=>button.addEventListener("click",()=>loadRepositoryFiles(repo,button.dataset.crumb)));
+ if(!entries.length){
+  $("#repo-file-browser").classList.add("hidden");$("#repo-empty-files").classList.remove("hidden");
+  $("#repo-empty-files").querySelector("h2").textContent=path?"This folder is empty":"This repository is empty";
+  $("#repo-empty-files").querySelector("p").textContent="Add a file here to get started.";
+  return;
+ }
+ $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
+ $("#repo-file-list").innerHTML=entries.map(entry=>{
+  const isDir=entry.type==="dir";
+  return '<button class="repo-file-row" '+(isDir?'data-dir="'+escapeHtml(entry.path)+'"':'data-file="'+escapeHtml(entry.path)+'"')+'><span class="repo-file-icon">'+(isDir?"📁":"▤")+'</span><span class="repo-file-name">'+escapeHtml(entry.name)+'</span><span class="repo-file-size">'+(isDir?"":formatFileSize(entry.size))+'</span><span class="repo-file-chevron">'+(isDir?"›":"")+'</span></button>';
+ }).join("");
+ document.querySelectorAll("[data-dir]").forEach(button=>button.addEventListener("click",()=>loadRepositoryFiles(repo,button.dataset.dir)));
+ document.querySelectorAll("[data-file]").forEach(button=>button.addEventListener("click",()=>openRepositoryFile(repo,button.dataset.file)));
+}
+function openRepositoryFileModal(path="",content="",isEdit=false){
+ editingRepositoryFile=isEdit;
+ $("#repo-file-modal-title").textContent=isEdit?"Edit file":"Create a new file";
+ $("#repo-file-path").value=path;
+ $("#repo-file-path").readOnly=isEdit;
+ $("#repo-file-content").value=content;
+ $("#repo-file-message").value=isEdit?"Update "+path:"Add "+(path.split("/").pop()||"file");
+ openModal("repo-file-modal");
+}
+async function openRepositoryFile(repo,path){
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"read",repository_id:repo.id,path}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not read file.");return;}
+ if(data.binary&&data.content_base64){
+  const binary=atob(data.content_base64),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  const blob=new Blob([bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=path.split("/").pop();a.click();URL.revokeObjectURL(url);toast("Binary file downloaded.");return;
+ }
+ openRepositoryFileModal(path,data.content||"",true);
+}
+on("#repo-add-file","click",()=>{if(!currentRepository)return;const prefix=currentRepositoryPath?currentRepositoryPath+"/":"";openRepositoryFileModal(prefix,"",false);});
+on("#repo-empty-add-file","click",()=>$("#repo-add-file").click());
+on("#repo-file-form","submit",async e=>{
+ e.preventDefault();if(!currentRepository)return;
+ const path=$("#repo-file-path").value.trim(),content=$("#repo-file-content").value,message=$("#repo-file-message").value.trim();
+ const button=$("#repo-file-save");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||error?.message||"Could not save file.");return;}
+ closeModal("repo-file-modal");toast("File committed successfully.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);
+});
+function bytesToBase64(buffer){
+ const bytes=new Uint8Array(buffer);let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary);
+}
+on("#repo-upload-files","click",()=>$("#repo-upload-input").click());
+on("#repo-upload-input","change",async e=>{
+ const files=[...(e.target.files||[])];if(!files.length||!currentRepository)return;
+ let completed=0;
+ for(const file of files){
+  if(file.size>750*1024){toast(file.name+" exceeds the 750 KiB file limit.");continue;}
+  const relative=file.webkitRelativePath||file.name;
+  const path=(currentRepositoryPath?currentRepositoryPath+"/":"")+relative;
+  const content_base64=bytesToBase64(await file.arrayBuffer());
+  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative}});
+  if(error||data?.error){toast(data?.error||error?.message||("Could not upload "+file.name));break;}
+  completed++;
+ }
+ e.target.value="";
+ if(completed){toast(completed+" file(s) uploaded and committed.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);}
+});
