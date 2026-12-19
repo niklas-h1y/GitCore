@@ -1,5 +1,5 @@
-const CACHE_VERSION = "github-workspace-pwa-v1";
-const APP_SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./pwa.js", "./manifest.webmanifest"];
+const CACHE_VERSION = "gitcore-pwa-v1";
+const APP_SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./pwa.js", "./manifest.webmanifest", "./icon.svg"];
 const scopeUrl = new URL(self.registration.scope);
 const localUrl = (path) => new URL(path, scopeUrl).href;
 
@@ -17,7 +17,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith("github-workspace-pwa-") && key !== CACHE_VERSION).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith("gitcore-pwa-") && key !== CACHE_VERSION).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -26,7 +26,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  // Never cache Supabase, GitHub API, CDN, or other cross-origin requests.
+  // Never cache Supabase, GitHub REST API, CDN, or other cross-origin requests.
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(scopeUrl.pathname)) return;
 
