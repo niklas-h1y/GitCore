@@ -75,3 +75,132 @@
 
 .dashboard-sidebar.sidebar-collapsed{display:none}
 @media(max-width:650px){.dashboard-sidebar.sidebar-collapsed{display:flex}}
+
+
+/* ===== Layout consistency pass: dashboard + profile ===== */
+:root{--bg:#0d1117;--header:#010409;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--blue:#58a6ff;--green:#238636}
+html,body{width:100%;min-height:100%;overflow-x:hidden}
+body{background:#0d1117;color:#e6edf3}
+button,input,textarea,select{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #58a6ff;outline-offset:2px}
+.global-header{height:64px;padding:0 24px;gap:14px;position:relative;z-index:5}
+.global-header .mobile-menu{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;padding:0}
+.github-mark,.github-mark svg{width:34px;height:34px;flex:0 0 34px}
+.global-user{font-size:15px;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.global-search{margin-left:8px;width:min(350px,34vw);height:34px;border-color:#30363d;background:#0d1117}
+.header-actions{margin-left:auto;gap:8px;flex:0 0 auto}
+.header-icon{height:34px;min-width:36px;border-color:#30363d;border-radius:6px}
+.avatar{width:32px;height:32px;flex-basis:32px}
+.auth-button{font-size:12px;min-height:32px}
+.dashboard-layout{min-height:calc(100vh - 64px);grid-template-columns:296px minmax(0,1fr);background:#0d1117}
+.dashboard-sidebar{padding:22px 18px;background:#0d1117;border-right:1px solid #21262d}
+.dashboard-content{padding:24px clamp(18px,3vw,42px) 56px;background:#0d1117}
+.dashboard-toolbar{height:52px;align-items:flex-start}
+.dashboard-section{width:100%;max-width:1000px}
+.dashboard-section-heading{min-height:30px}
+.dashboard-section-heading h1,.dashboard-section-heading h2{color:#e6edf3;font-size:16px}
+.dashboard-section-heading>a{font-size:13px}
+.dashboard-cards{border-radius:8px;background:#161b22;border-color:#30363d}
+.dashboard-empty-card{min-height:260px;padding:36px 24px}
+.dashboard-empty-card p{max-width:540px}
+.recent-repository-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.recent-repo-card{background:#161b22;border-color:#30363d;border-radius:8px}
+.pin-tip{border-radius:8px;background:#161b22;border-color:#30363d}
+.pin-tip:before{background:#161b22;border-color:#30363d}
+.dashboard-nav-item{height:44px;border-radius:6px;font-size:14px}
+.sidebar-divider{margin:22px 4px 18px}
+.sidebar-section-heading h2{color:#e6edf3}
+.dashboard-repo-link{font-size:13px}
+.profile-tabs{height:54px;padding:0 max(16px,calc((100vw - 1280px)/2));background:#0d1117;gap:4px}
+.profile-tab{font-size:14px;padding:0 12px}
+.profile-layout{max-width:1280px;grid-template-columns:minmax(230px,296px) minmax(0,1fr);gap:38px;padding:32px 24px}
+.profile-avatar-wrap{max-width:296px;margin-bottom:20px}
+.profile-avatar{font-size:clamp(54px,7vw,88px)}
+.status-bubble{width:42px;height:42px;font-size:18px}
+.profile-sidebar h1{font-size:24px;font-weight:600}
+.profile-username{font-size:19px;margin-bottom:14px}
+.edit-profile-button{height:36px;font-size:13px}
+.profile-follow{font-size:12px;margin:14px 0}
+.profile-details{font-size:13px}
+.repository-controls{grid-template-columns:minmax(0,1fr) auto;gap:12px;padding-bottom:18px}
+.repo-search-wrap{height:36px;border-color:#30363d;border-radius:6px;padding:0 12px}
+.repo-search-wrap input{font-size:14px}
+.new-repo-button{height:36px;font-size:13px;border-radius:6px;padding:0 14px}
+.repo-filters{gap:8px}
+.repo-filters select{height:34px;min-width:110px;font-size:12px;border-radius:6px;padding:0 10px}
+.repository-item{min-height:112px;padding:22px 0;grid-template-columns:minmax(0,1fr) auto;gap:14px}
+.repository-name{font-size:19px;gap:7px}
+.visibility-badge{font-size:11px;padding:1px 8px;margin-left:7px}
+.repository-description{font-size:13px;margin:7px 0 10px}
+.repository-meta{font-size:12px;gap:16px}
+.repo-star-button{height:32px;min-width:92px;font-size:12px;border-radius:6px}
+.modal{border-radius:8px}
+.toast{z-index:200}
+@media(max-width:900px){
+ .dashboard-layout{grid-template-columns:250px minmax(0,1fr)}
+ .dashboard-sidebar{padding:18px 13px}
+ .profile-layout{grid-template-columns:220px minmax(0,1fr);gap:26px;padding:26px 18px}
+ .profile-avatar-wrap{max-width:220px}
+}
+@media(max-width:700px){
+ .global-header{height:56px;padding:0 10px;gap:8px}
+ .global-header .mobile-menu{width:32px;height:32px;flex-basis:32px;font-size:18px}
+ .github-mark,.github-mark svg{width:30px;height:30px;flex-basis:30px}
+ .global-user{font-size:13px;max-width:95px}
+ .global-search{width:34px;height:32px;margin-left:auto;padding:0;justify-content:center;flex:0 0 34px}
+ .global-search>span{font-size:19px}
+ .header-actions{gap:5px}
+ .header-icon{display:none}
+ .avatar{width:30px;height:30px;flex-basis:30px}
+ .auth-button{font-size:11px;padding:5px 8px;min-height:30px}
+ .dashboard-layout{display:block;min-height:calc(100vh - 56px)}
+ .dashboard-sidebar{padding:10px 12px;border-right:0;border-bottom:1px solid #30363d}
+ .dashboard-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .dashboard-nav-item{height:40px;padding:0 10px;font-size:13px}
+ .dashboard-nav-item.selected:before{left:0;top:7px;bottom:7px;width:3px}
+ .pin-tip,.sidebar-divider,.top-repositories,.dashboard-sidebar-footer{display:none}
+ .dashboard-content{padding:16px 13px 36px}
+ .dashboard-toolbar{height:34px}
+ .dashboard-section{margin-bottom:26px}
+ .dashboard-section-heading{gap:10px;margin-bottom:12px}
+ .dashboard-section-heading h1,.dashboard-section-heading h2{font-size:14px}
+ .dashboard-empty-card{min-height:220px;padding:26px 16px}
+ .dashboard-empty-card h2{font-size:17px}
+ .dashboard-empty-card p{font-size:13px}
+ .recent-repository-grid{grid-template-columns:minmax(0,1fr)}
+ .profile-tabs{height:48px;padding:0 5px;gap:0}
+ .profile-tab{font-size:12px;padding:0 9px;gap:5px}
+ .profile-layout{display:flex;flex-direction:column;padding:18px 14px;gap:24px}
+ .profile-sidebar{display:grid;grid-template-columns:88px minmax(0,1fr);column-gap:14px;align-items:start}
+ .profile-avatar-wrap{width:88px;max-width:88px;grid-row:1/5;margin:0}
+ .profile-avatar{font-size:30px}
+ .status-bubble{width:27px;height:27px;font-size:12px;right:-2px;bottom:0}
+ .profile-sidebar h1{font-size:18px;align-self:end}
+ .profile-username{font-size:14px;margin:0 0 5px}
+ .profile-bio{font-size:12px;margin:0 0 7px}
+ .edit-profile-button{grid-column:1/-1;height:35px;margin-top:12px}
+ .profile-follow,.profile-details{grid-column:1/-1}
+ .profile-follow{margin:10px 0;font-size:12px}
+ .profile-details{font-size:12px}
+ .highlights,.achievements{display:none}
+ .repository-controls{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding-bottom:14px}
+ .repo-search-wrap{height:36px;padding:0 9px}
+ .repo-search-wrap input{font-size:12px}
+ .new-repo-button{height:36px;font-size:12px;padding:0 9px}
+ .repo-filters{grid-column:1/-1;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
+ .repo-filters select{height:32px;min-width:0;flex:1 0 auto;font-size:11px}
+ .repository-item{min-height:100px;padding:17px 0;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+ .repository-name{font-size:16px;gap:5px}
+ .visibility-badge{font-size:10px;padding:0 6px;margin-left:4px}
+ .repository-description{font-size:12px}
+ .repository-meta{font-size:10px;gap:9px}
+ .repo-star-button{height:30px;min-width:68px;padding:0 6px;font-size:10px}
+ .modal{padding:18px;max-height:calc(100dvh - 24px)}
+}
+@media(max-width:360px){
+ .global-user{max-width:72px}
+ .auth-button{padding:4px 6px}
+ .profile-tab{padding:0 7px;font-size:11px}
+ .repository-item{grid-template-columns:minmax(0,1fr)}
+ .repo-star-button{justify-self:start}
+}
