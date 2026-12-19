@@ -96,7 +96,7 @@ async function toggleStar(id){
  const repo=repositories.find(r=>r.id===id);if(repo){repo.starred=!!data.starred;repo.stars_count=data.stars_count;}
  renderRepositories();
 }
-function setAuthMode(mode){authMode=mode;const signup=mode==="signup";$("#auth-title").textContent=signup?"Create your account":"Sign in to GitHub Workspace";$("#auth-description").textContent=signup?"Choose a username and create your account.":"Sign in to manage your profile and repositories.";$("#auth-submit").textContent=signup?"Create account":"Sign in";$("#auth-mode").textContent=signup?"I already have an account":"Create account";$("#auth-password").autocomplete=signup?"new-password":"current-password";$("#auth-username-field")?.classList.toggle("hidden",!signup);$("#auth-username")?.toggleAttribute("required",signup);}
+function setAuthMode(mode){authMode=mode;const signup=mode==="signup";$("#auth-title").textContent=signup?"Create your account":"Sign in to GitCore";$("#auth-description").textContent=signup?"Choose a username and create your account.":"Sign in to manage your profile and repositories.";$("#auth-submit").textContent=signup?"Create account":"Sign in";$("#auth-mode").textContent=signup?"I already have an account":"Create account";$("#auth-password").autocomplete=signup?"new-password":"current-password";$("#auth-username-field")?.classList.toggle("hidden",!signup);$("#auth-username")?.toggleAttribute("required",signup);}
 on("#auth-button","click",async()=>{
  if(!user){openModal("auth-modal");return;}
  const {error}=await db.auth.signOut();if(error){toast(error.message);return;}user=null;profile=null;profileOwnerId=null;repositories=[];renderProfile();await loadRepositories();updateAuthUI();toast("Signed out.");
