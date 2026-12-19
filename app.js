@@ -80,7 +80,12 @@ async function loadRepositories(){
 async function loadPage(){
  try{
   if(user){profile=await ensureProfile();profileOwnerId=user.id;}
-  else {profile=null;profileOwnerId=null;}
+  else {
+   const {data:publicProfile,error}=await db.from("profiles").select("*").eq("username",fallbackUsername).maybeSingle();
+   if(error)throw error;
+   profile=publicProfile||null;
+   profileOwnerId=publicProfile?.id||null;
+  }
   renderProfile();await loadRepositories();
  }catch(error){toast(error.message||"Unable to load profile.");}
 }
