@@ -184,3 +184,54 @@ document.querySelectorAll("[data-dashboard-tab]").forEach(tab=>tab.addEventListe
  else $("#dashboard-activity").innerHTML='<div class="dashboard-empty-card"><div class="empty-card-icon">⑂</div><h2>Your work starts here</h2><p>When you create or participate in pull requests, they will appear here.</p><button id="dashboard-create-repo">Create a repository</button></div>';
  on("#dashboard-create-repo","click",()=>$("#new-repo").click());
 }));
+
+
+// Repository metadata page. File contents/commit browsing will be implemented separately.
+function formatRepoDate(value){return value?new Date(value).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";}
+async function showRepository(name){
+ const decoded=decodeURIComponent(name||"");
+ $("#dashboard-view")?.classList.add("hidden");
+ $("#profile-view")?.classList.add("hidden");
+ $(".profile-tabs")?.classList.add("hidden");
+ $("#repo-page")?.classList.remove("hidden");
+ $("#global-username").textContent=decoded;
+ $("#repo-page-title").textContent=decoded;
+ $("#repo-page-name").textContent=decoded;
+ $("#repo-page-description").textContent="Loading repository...";
+ const ownerId=profileOwnerId;
+ if(!ownerId){$("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";return;}
+ const {data:repo,error}=await db.from("repositories").select("id,owner_id,name,description,visibility,default_branch,created_at,updated_at").eq("owner_id",ownerId).eq("name",decoded).maybeSingle();
+ if(error||!repo){
+  $("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";
+  $("#repo-page-visibility").textContent="Unavailable";
+  $("#repo-page-about-description").textContent="This repository could not be loaded.";
+  return;
+ }
+ const owner=profile?.username||fallbackUsername;
+ $("#repo-page-title").textContent=owner+"/"+repo.name;
+ $("#repo-page-name").textContent=repo.name;
+ $("#repo-page-description").textContent=repo.description||"";
+ $("#repo-page-visibility").textContent=repo.visibility==="private"?"Private":"Public";
+ $("#repo-about-visibility").textContent=repo.visibility==="private"?"Private":"Public";
+ $("#repo-about-description").textContent=repo.description||"No description provided.";
+ $("#repo-page-branch").textContent=repo.default_branch||"main";
+ $("#repo-about-branch").textContent=repo.default_branch||"main";
+ $("#repo-about-created").textContent=formatRepoDate(repo.created_at);
+ $("#repo-about-updated").textContent=formatRepoDate(repo.updated_at);
+ $("#repo-owner-link").textContent=owner;
+ $("#repo-owner-link").href="#profile";
+ $("#repo-quickstart-path").textContent=owner+"/"+repo.name;
+ const star=$("#repo-page-star");
+ star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";
+ star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
+}
+function routeFromHash(){
+ const match=location.hash.match(/^#repo\/(.+)$/);
+ if(match){showRepository(match[1]);return;}
+ $("#repo-page")?.classList.add("hidden");
+ if(location.hash==="#profile"||location.hash==="#repositories"){showProfile();return;}
+ showDashboard();
+}
+window.addEventListener("hashchange",routeFromHash);
+
+routeFromHash();
