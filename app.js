@@ -3,7 +3,7 @@ const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
-let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false,currentIssueState="open",currentIssue=null;
+let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false,currentIssueState="open",currentIssue=null,currentRepositoryBranch="main";
 const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-s2013";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function functionErrorMessage(error,fallback="Request failed."){
@@ -194,8 +194,56 @@ function showRepositoryTab(tab){
  $("#repo-issues-view").classList.toggle("hidden",tab!=="issues");
  $("#repo-pulls-placeholder").classList.toggle("hidden",tab!=="pull-requests");
  if(tab==="issues"&&currentRepository)loadRepositoryIssues(currentRepository);
+ if(tab==="pull-requests"&&currentRepository)loadPullRequests(currentRepository);
 }
 document.querySelectorAll("[data-repo-tab]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showRepositoryTab(link.dataset.repoTab);}));
+
+async function loadRepositoryBranches(repo){
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_branches",repository_id:repo.id}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not load branches.");return;}
+ const select=$("#repo-branch-select");select.innerHTML=(data.branches||[]).map(b=>'<option value="'+escapeHtml(b.name)+'">'+escapeHtml(b.name)+'</option>').join("");
+ if(![...select.options].some(o=>o.value===currentRepositoryBranch))currentRepositoryBranch=repo.default_branch||"main";
+ select.value=currentRepositoryBranch;$("#repo-page-branch").textContent=currentRepositoryBranch;
+}
+on("#repo-branch-select","change",e=>{currentRepositoryBranch=e.target.value;$("#repo-page-branch").textContent=currentRepositoryBranch;if(currentRepository)loadRepositoryFiles(currentRepository,"");});
+async function loadPullRequests(repo){
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_pull_requests",repository_id:repo.id}});
+ if(error||data?.error){$("#pr-list").innerHTML='<div class="repo-file-error">'+escapeHtml(data?.error||error?.message||"Could not load pull requests.")+'</div>';return;}
+ const branches=await db.functions.invoke("github-storage",{body:{action:"list_branches",repository_id:repo.id}});
+ const options=(branches.data?.branches||[]).map(b=>'<option value="'+escapeHtml(b.name)+'">'+escapeHtml(b.name)+'</option>').join("");
+ $("#pr-base-branch").innerHTML=options;$("#pr-head-branch").innerHTML=options;
+ $("#pr-base-branch").value=repo.default_branch||"main";
+ $("#pr-head-branch").value=(branches.data?.branches||[]).find(b=>b.name!==repo.default_branch)?.name||repo.default_branch||"main";
+ const pulls=data.pull_requests||[];
+ $("#pr-list").innerHTML=pulls.length?pulls.map(p=>'<button class="issue-list-row" data-pr-id="'+escapeHtml(p.id)+'"><span class="issue-state-icon '+(p.state==="merged"?"closed":"")+'">'+(p.state==="merged"?"✓":p.state==="open"?"●":"○")+'</span><span class="issue-row-main"><strong>'+escapeHtml(p.title)+'</strong><small>#'+p.number+' · '+escapeHtml(p.head.name)+' → '+escapeHtml(p.base.name)+' · '+escapeHtml(p.state)+'</small></span><span class="issue-comments-count">'+(p.files||[]).length+' files</span></button>').join(""):'<div class="issues-empty"><h3>No pull requests yet</h3><p>Create a branch, make changes, and open a pull request to review them.</p></div>';
+ document.querySelectorAll("[data-pr-id]").forEach(b=>b.addEventListener("click",()=>openPullRequest(repo,b.dataset.prId)));
+}
+on("#pr-create-branch","click",async()=>{
+ if(!currentRepository||!user){toast("Sign in to create a branch.");return;}
+ const name=$("#pr-branch-name").value.trim();if(!name){toast("Enter a branch name.");return;}
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"create_branch",repository_id:currentRepository.id,name,from:currentRepositoryBranch}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not create branch.");return;}
+ $("#pr-branch-name").value="";currentRepositoryBranch=name;await loadRepositoryBranches(currentRepository);$("#repo-branch-select").value=name;await loadRepositoryFiles(currentRepository,"");toast("Branch created: "+name);
+});
+on("#pr-new-button","click",()=>{$("#pr-create-panel").classList.toggle("hidden");});
+on("#pr-submit","click",async()=>{
+ if(!currentRepository||!user){toast("Sign in to open a pull request.");return;}
+ const button=$("#pr-submit");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"create_pull_request",repository_id:currentRepository.id,base:$("#pr-base-branch").value,head:$("#pr-head-branch").value,title:$("#pr-title").value.trim(),body:$("#pr-body").value.trim()}});
+ button.disabled=false;if(error||data?.error){toast(data?.error||error?.message||"Could not create pull request.");return;}
+ $("#pr-create-panel").classList.add("hidden");$("#pr-title").value="";$("#pr-body").value="";toast("Pull request #"+data.pull_request.number+" opened.");await loadPullRequests(currentRepository);await openPullRequest(currentRepository,data.pull_request.id);
+});
+async function openPullRequest(repo,id){
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pull_request_diff",repository_id:repo.id,pull_request_id:id}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not load pull request.");return;}
+ const p=data.pull_request;$("#pr-list").classList.add("hidden");
+ $("#pr-detail").innerHTML='<div class="issue-detail-top"><button class="repo-path-crumb" id="pr-back">← Back to pull requests</button><span class="issue-status-pill '+(p.state==="open"?"":"closed")+'">'+escapeHtml(p.state)+'</span></div><h2>'+escapeHtml(p.title)+' <span class="issue-number">#'+p.number+'</span></h2><p>'+escapeHtml(p.body||"No description provided.")+'</p><p class="pr-branch-line">'+escapeHtml(p.head.name)+' → '+escapeHtml(p.base.name)+'</p><h3>Files changed ('+(data.files||[]).length+')</h3><div class="pr-file-diff">'+(data.files||[]).map(f=>'<div class="pr-file-row"><strong>'+escapeHtml(f.path)+'</strong><span>+'+(f.additions||0)+' −'+(f.deletions||0)+' · '+escapeHtml(f.status)+'</span></div>').join("")+'</div>'+(p.state==="open"&&user&&user.id===repo.owner_id?'<div class="pr-actions"><button class="secondary-button" id="pr-close">Close pull request</button><button class="primary-button" id="pr-merge">Merge pull request</button></div>':"");
+ $("#pr-detail").classList.remove("hidden");
+ $("#pr-back").addEventListener("click",()=>{$("#pr-detail").classList.add("hidden");$("#pr-list").classList.remove("hidden");});
+ $("#pr-close")?.addEventListener("click",async()=>{const r=await db.functions.invoke("github-storage",{body:{action:"close_pull_request",repository_id:repo.id,pull_request_id:p.id}});if(r.error||r.data?.error){toast(r.data?.error||r.error?.message||"Could not close pull request.");return;}toast("Pull request closed.");await loadPullRequests(repo);});
+ $("#pr-merge")?.addEventListener("click",async()=>{if(!confirm("Merge these changes into "+p.base.name+"?"))return;const b=$("#pr-merge");b.disabled=true;const r=await db.functions.invoke("github-storage",{body:{action:"merge_pull_request",repository_id:repo.id,pull_request_id:p.id}});b.disabled=false;if(r.error||r.data?.error){toast(r.data?.error||r.error?.message||"Merge failed.");return;}toast("Pull request merged.");currentRepositoryBranch=p.base.name;await loadRepositoryBranches(repo);$("#repo-branch-select").value=currentRepositoryBranch;showRepositoryTab("code");await loadRepositoryFiles(repo,"");});
+}
+
 async function loadRepositoryIssues(repo){
  if(!repo)return;
  $("#repo-issues-list").innerHTML='<div class="repo-file-loading">Loading issues...</div>';
@@ -264,7 +312,7 @@ async function showRepository(name){
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
  const canWrite=!!user&&user.id===repo.owner_id;
  ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
- currentRepository=repo;currentRepositoryPath="";showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
+ currentRepository=repo;currentRepositoryPath="";currentRepositoryBranch=repo.default_branch||"main";$("#repo-page-branch").textContent=currentRepositoryBranch;await loadRepositoryBranches(repo);showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
 }
 function routeFromHash(){
  if(!appReady)return;
@@ -290,7 +338,7 @@ async function loadRepositoryFiles(repo,path=""){
  currentRepository=repo;currentRepositoryPath=path;
  $("#repo-file-list").innerHTML='<div class="repo-file-loading">Loading files...</div>';
  $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
- const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list",repository_id:repo.id,path}});
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list",repository_id:repo.id,path,branch:currentRepositoryBranch}});
  if(error||data?.error){showFileBrowserError(data?.error||error?.message||"Could not load repository files.");return;}
  const entries=Array.isArray(data?.entries)?data.entries:[];
  entries.sort((a,b)=>(a.type===b.type?String(a.name).localeCompare(String(b.name)):a.type==="dir"?-1:1));
@@ -329,7 +377,7 @@ function openRepositoryFileModal(path="",content="",isEdit=false){
  openModal("repo-file-modal");
 }
 async function openRepositoryFile(repo,path){
- const {data,error}=await db.functions.invoke("github-storage",{body:{action:"read",repository_id:repo.id,path}});
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"read",repository_id:repo.id,path,branch:currentRepositoryBranch}});
  if(error||data?.error){toast(data?.error||error?.message||"Could not read file.");return;}
  if(data.binary&&data.content_base64){
   const binary=atob(data.content_base64),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
@@ -344,7 +392,7 @@ on("#repo-file-form","submit",async e=>{
  e.preventDefault();if(!currentRepository)return;
  const path=$("#repo-file-path").value.trim(),content=$("#repo-file-content").value,message=$("#repo-file-message").value.trim();
  const button=$("#repo-file-save");button.disabled=true;
- const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message,replace:editingRepositoryFile}});
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message,replace:editingRepositoryFile,branch:currentRepositoryBranch}});
  button.disabled=false;
  if(error||data?.error){toast(data?.error||error?.message||"Could not save file.");return;}
  closeModal("repo-file-modal");toast("File committed successfully.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);
@@ -360,7 +408,7 @@ async function uploadSelectedFiles(input){
   const relative=file.webkitRelativePath||file.name;
   const path=(currentRepositoryPath?currentRepositoryPath+"/":"")+relative;
   const content_base64=bytesToBase64(await file.arrayBuffer());
-  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative,replace:false}});
+  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative,replace:false,branch:currentRepositoryBranch}});
   if(error||data?.error){toast(data?.error||error?.message||("Could not upload "+file.name));break;}
   completed++;
  }
