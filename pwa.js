@@ -30,7 +30,7 @@
   window.addEventListener("appinstalled", () => {
     installPrompt = null;
     installButton?.classList.add("hidden");
-    if (typeof window.toast === "function") window.toast("GitHub Workspace was installed.");
+    if (typeof window.toast === "function") window.toast("GitCore was installed.");
   });
 
   installButton?.addEventListener("click", async () => {
