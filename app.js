@@ -17,16 +17,9 @@ function updateAuthUI(){const button=$("#auth-button");if(button)button.textCont
 function profileFallback(){return {username:user?.email?.split("@")[0]?.toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,39)||fallbackUsername,display_name:"",avatar_url:"",bio:"",location:"",website:""};}
 async function ensureProfile(){
  if(!user)return null;
- const {data:existing,error:readError}=await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
- if(readError)throw readError;
- if(existing)return existing;
- let username=(user.user_metadata?.username||user.email?.split("@")[0]||"developer").toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,39);
- if(username.length<3)username="user-"+user.id.slice(0,8);
- const row={id:user.id,username,display_name:user.user_metadata?.display_name||"",avatar_url:"",bio:"",location:"",website:""};
- const {data,error}=await db.from("profiles").insert(row).select().single();
- if(error){if(error.code==="23505")row.username=username.slice(0,29)+"-"+user.id.slice(0,8);else throw error;
-  const retry=await db.from("profiles").insert(row).select().single();if(retry.error)throw retry.error;return retry.data;}
- return data;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_profile"}});
+ if(error||data?.error)throw new Error(data?.error||error?.message||"Could not load workspace profile.");
+ profileOwnerId=data.profile.id;return data.profile;
 }
 function renderProfile(){
  const p=profile||profileFallback(),name=p.display_name||p.username||fallbackUsername;
@@ -68,13 +61,10 @@ function renderRepositories(){
 }
 async function loadRepositories(){
  $("#repository-list").innerHTML='<div class="repo-loading">Loading repositories...</div>';
- let query=db.from("repositories").select("id,owner_id,name,description,visibility,default_branch,language,created_at,updated_at");
- if(profileOwnerId)query=query.eq("owner_id",profileOwnerId);else query=query.eq("owner_id","00000000-0000-0000-0000-000000000000");
- const {data,error}=await query.order("updated_at",{ascending:false});
- if(error){$("#repository-list").innerHTML='<div class="repo-loading">Could not load repositories: '+escapeHtml(error.message)+'</div>';return;}
- repositories=data||[];
- starredIds=new Set();
- if(user&&repositories.length){const {data:stars}=await db.from("repository_stars").select("repository_id").eq("user_id",user.id).in("repository_id",repositories.map(r=>r.id));(stars||[]).forEach(s=>starredIds.add(s.repository_id));}
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_repositories",username:profile?.username||fallbackUsername}});
+ if(error||data?.error){repositories=[];$("#repository-list").innerHTML='<div class="repo-loading">Could not load repositories: '+escapeHtml(data?.error||error?.message||"Unknown error")+'</div>';return;}
+ profileOwnerId=data.owner_id||profileOwnerId;repositories=data.repositories||[];
+ starredIds=new Set(repositories.filter(r=>r.starred).map(r=>r.id));
  populateLanguages();renderRepositories();renderDashboard();
 }
 async function loadPage(){
@@ -82,22 +72,22 @@ async function loadPage(){
  try{
   if(user){profile=await ensureProfile();profileOwnerId=user.id;}
   else {
-   const {data:publicProfile,error}=await db.from("profiles").select("*").eq("username",fallbackUsername).maybeSingle();
-   if(error)throw error;
-   profile=publicProfile||null;
-   profileOwnerId=publicProfile?.id||null;
+   const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_profile",username:fallbackUsername}});
+   if(error||data?.error)throw new Error(data?.error||error?.message||"Profile not found.");
+   profile=data.profile;profileOwnerId=profile.id;
   }
   renderProfile();await loadRepositories();appReady=true;routeFromHash();
  }catch(error){appReady=true;toast(error.message||"Unable to load profile.");if(/^#repo\//.test(location.hash)){const message=$("#repo-page-description");if(message)message.textContent="Could not load your profile: "+(error.message||"Unknown error");}}
 }
 async function toggleStar(id){
  if(!user){openModal("auth-modal");toast("Sign in to star repositories.");return;}
- const already=starredIds.has(id);
- const result=already?await db.from("repository_stars").delete().eq("repository_id",id).eq("user_id",user.id):await db.from("repository_stars").insert({repository_id:id,user_id:user.id});
- if(result.error){toast(result.error.message);return;}
- if(already)starredIds.delete(id);else starredIds.add(id);renderRepositories();
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"toggle_star",repository_id:id}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not update star.");return;}
+ if(data.starred)starredIds.add(id);else starredIds.delete(id);
+ const repo=repositories.find(r=>r.id===id);if(repo){repo.starred=!!data.starred;repo.stars_count=data.stars_count;}
+ renderRepositories();
 }
-function setAuthMode(mode){authMode=mode;const signup=mode==="signup";$("#auth-title").textContent=signup?"Create your account":"Sign in to GitHub Workspace";$("#auth-description").textContent=signup?"Create an account to build your profile and repositories.":"Sign in to manage your profile and repositories.";$("#auth-submit").textContent=signup?"Create account":"Sign in";$("#auth-mode").textContent=signup?"I already have an account":"Create account";$("#auth-password").autocomplete=signup?"new-password":"current-password";}
+function setAuthMode(mode){authMode=mode;const signup=mode==="signup";$("#auth-title").textContent=signup?"Create your account":"Sign in to GitHub Workspace";$("#auth-description").textContent=signup?"Choose a username and create your account.":"Sign in to manage your profile and repositories.";$("#auth-submit").textContent=signup?"Create account":"Sign in";$("#auth-mode").textContent=signup?"I already have an account":"Create account";$("#auth-password").autocomplete=signup?"new-password":"current-password";$("#auth-username-field")?.classList.toggle("hidden",!signup);$("#auth-username")?.toggleAttribute("required",signup);}
 on("#auth-button","click",async()=>{
  if(!user){openModal("auth-modal");return;}
  const {error}=await db.auth.signOut();if(error){toast(error.message);return;}user=null;profile=null;profileOwnerId=null;repositories=[];renderProfile();await loadRepositories();updateAuthUI();toast("Signed out.");
@@ -107,7 +97,9 @@ on("#auth-form","submit",async e=>{
  e.preventDefault();const button=$("#auth-submit");button.disabled=true;
  try{
   const email=$("#auth-email").value.trim(),password=$("#auth-password").value;
-  const result=authMode==="signup"?await db.auth.signUp({email,password}):await db.auth.signInWithPassword({email,password});
+  const username=$("#auth-username")?.value.trim();
+  if(authMode==="signup"&&!/^[A-Za-z0-9-]{3,39}$/.test(username||""))throw new Error("Choose a username with 3–39 letters, numbers, or hyphens.");
+  const result=authMode==="signup"?await db.auth.signUp({email,password,options:{data:{username}}}):await db.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
   if(authMode==="signup"&&!result.data.session){toast("Check your email to confirm your account, then sign in.");setAuthMode("signin");}
   else{user=result.data.user;closeModal("auth-modal");await loadPage();toast(authMode==="signup"?"Account created.":"Signed in.");}
@@ -122,21 +114,21 @@ on("#repo-form","submit",async e=>{
  const button=$("#create-repo-submit");button.disabled=true;
  const repoName=$("#repo-name").value.trim();
  if(!/^[A-Za-z0-9._-]{1,100}$/.test(repoName)||repoName==="."||repoName===".."){button.disabled=false;toast("Use only letters, numbers, dots, underscores, and hyphens in repository names.");return;}
- const payload={owner_id:user.id,name:repoName,description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value,default_branch:"main"};
- const {error}=await db.from("repositories").insert(payload);
+ const payload={name:repoName,description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value};
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"create_repository",...payload}});
  button.disabled=false;
- if(error){toast(error.code==="23505"?"You already have a repository with that name.":error.message);return;}
+ if(error||data?.error){toast(data?.error||error?.message||"Could not create repository.");return;}
  closeModal("repo-modal");$("#repo-form").reset();await loadRepositories();toast("Repository created as "+payload.visibility+".");
 });
 on("#edit-profile","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to edit your profile.");return;}openModal("profile-modal");});
 on("#profile-form","submit",async e=>{
  e.preventDefault();if(!user)return;
  const button=$("#save-profile");button.disabled=true;
- const payload={id:user.id,username:$("#edit-username").value.trim().toLowerCase(),display_name:$("#edit-display-name").value.trim(),bio:$("#edit-bio").value.trim(),location:$("#edit-location").value.trim(),website:$("#edit-website").value.trim(),avatar_url:$("#edit-avatar-url").value.trim(),updated_at:new Date().toISOString()};
- const {data,error}=await db.from("profiles").upsert(payload,{onConflict:"id"}).select().single();
+ const payload={username:profile.username,display_name:$("#edit-display-name").value.trim(),bio:$("#edit-bio").value.trim(),location:$("#edit-location").value.trim(),website:$("#edit-website").value.trim(),avatar_url:$("#edit-avatar-url").value.trim()};
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"update_profile",...payload}});
  button.disabled=false;
- if(error){toast(error.code==="23505"?"That username is already taken.":error.message);return;}
- profile=data;renderProfile();closeModal("profile-modal");toast("Profile updated.");
+ if(error||data?.error){toast(data?.error||error?.message||"Could not update profile.");return;}
+ profile=data.profile;renderProfile();closeModal("profile-modal");toast("Profile updated.");
 });
 ["#repo-search","#type-filter","#language-filter","#sort-filter"].forEach(s=>on(s,"input",renderRepositories));
 document.querySelectorAll(".profile-tab").forEach(tab=>tab.addEventListener("click",e=>{
@@ -203,9 +195,10 @@ async function showRepository(name){
  $("#repo-page-description").textContent="Loading repository...";
  const ownerId=profileOwnerId;
  if(!ownerId){$("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";return;}
- const {data:repo,error}=await db.from("repositories").select("id,owner_id,name,description,visibility,default_branch,created_at,updated_at").eq("owner_id",ownerId).eq("name",decoded).maybeSingle();
- if(error||!repo){
-  $("#repo-page-description").textContent=error?"Could not load repository: "+error.message:"Repository not found or you do not have permission to view it.";
+ const {data:repoList,error}=await db.functions.invoke("github-storage",{body:{action:"list_repositories",username:profile?.username||fallbackUsername}});
+ const repo=(repoList?.repositories||[]).find(item=>item.name.toLowerCase()===decoded.toLowerCase());
+ if(error||repoList?.error||!repo){
+  $("#repo-page-description").textContent=repoList?.error||error?.message||"Repository not found or you do not have permission to view it.";
   $("#repo-page-visibility").textContent="Unavailable";
   $("#repo-page-about-description").textContent="This repository could not be loaded.";
   return;
