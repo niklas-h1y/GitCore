@@ -49,4 +49,5 @@
   });
 
   if (isStandalone()) installButton?.classList.add("hidden");
+  else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) installButton?.classList.remove("hidden");
 })();
