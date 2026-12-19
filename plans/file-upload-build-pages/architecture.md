@@ -1,67 +1,57 @@
-# Repository content architecture decisions
+# Workspace metadata and repository storage architecture
 
-Status: GitHub-backed file storage backend deployed. The browser file UI and build/Pages workflows remain future steps.
+Status: GitHub-backed metadata registry and file backend deployed. Browser end-to-end verification remains outstanding.
 
 ## 1. Source of truth
 
-- Supabase Auth remains the identity provider.
-- Supabase Postgres stores profiles, repository metadata, visibility, stars, and authorization-relevant ownership.
-- One private GitHub repository, `niklas-h1y/Github-Storage`, stores all repository file bytes and Git trees.
-- The storage path for a user's repository is `<username>/<repository-name>/<relative-file-path>`.
-- Git does not store empty directories. A username/repository path appears automatically when the first file is committed; no placeholder folders are created for empty repositories.
-- The app's repository records remain in Supabase. Creating an empty app repository does not create any file or folder in GitHub storage.
+- Supabase Auth is the identity provider only.
+- The application UI lives in `niklas-h1y/Github`.
+- One private GitHub repository, `niklas-h1y/Github-Storage`, stores all workspace metadata and repository files.
+- `.github-workspace/registry.json` is the metadata source of truth. It maps immutable Supabase Auth user UUIDs to unique usernames and stores profile fields, repository records, visibility, default branches, and stars.
+- Repository files use `<username>/<repository-name>/<relative-file-path>`.
+- Empty directories are implicit; the first committed file creates the path.
+- Supabase Postgres profile/repository tables and the earlier repository-content tables/bucket are not used by the app data path.
 
-## 2. Storage backend and API
+## 2. Authentication and trusted API
 
-The deployed Supabase Edge Function is `github-storage`:
+The deployed Supabase Edge Function is `github-storage` (version 6):
 
-- `list`: list files and directories at a repository-relative path.
-- `read`: read a file.
-- `write`: create or replace a file and create a GitHub commit.
-- `delete`: delete a file and create a GitHub commit.
-
-The function calls the GitHub REST Contents API. The GitHub fine-grained token is stored only as the Edge Function secret `GITHUB_TOKEN`; it is never sent to the browser or written into the app repository.
-
-Storage repository configuration is currently fixed to `niklas-h1y/Github-Storage` and its `main` branch. The app repository's default branch remains metadata until branch mapping is implemented.
-
-Initial API limits:
-- 750 KiB maximum file size per write.
-- 1,024 UTF-8 bytes maximum path length.
-- Maximum 20 path segments.
-- Relative paths only; reject absolute paths, empty segments, backslashes, control characters, `.`, and `..`.
-- Writes are sequential; each file write currently creates its own GitHub commit. Multi-file atomic commits and large/binary upload streaming are not implemented yet.
+- It validates any supplied Supabase bearer token by calling Supabase Auth.
+- It uses the server-only `GITHUB_TOKEN` secret for GitHub API calls.
+- It reads/writes the private registry and serves metadata actions: `get_profile`, `list_repositories`, `create_repository`, `update_profile`, and `toggle_star`.
+- It serves file actions: `list`, `read`, `write`, and `delete`.
+- The browser never supplies the owner UUID or username used to form a storage path for file operations. The function resolves both from the repository record and user mapping in the private registry.
+- Registry writes include the current GitHub content SHA. GitHub rejects stale SHA updates; the function returns a conflict rather than silently replacing concurrent metadata changes.
 
 ## 3. Authorization and privacy
 
-- The Edge Function validates a supplied Supabase access token against Supabase Auth.
-- Repository metadata is queried with the caller's JWT (or the anonymous publishable key for public reads), so Postgres RLS decides whether the repository row is visible.
-- Public repository files can be read by visitors because the repository row is visible under public-read RLS.
-- Private repository files are only readable when RLS exposes that repository row to its owner.
-- Writes and deletes require a valid signed-in Supabase user whose ID exactly matches the repository row's `owner_id`.
-- The function derives the owner's username from the Supabase profile row. It does not trust a client-supplied username, owner ID, storage path prefix, or GitHub repository name.
-- The storage GitHub repository must remain private. Never expose its token or give browser clients direct access.
-- There is no host-admin override in this first backend version; admin access must be added through a server-verified role, not a username supplied by the browser.
+- Anonymous callers can read profiles and repositories that are explicitly public.
+- Private repository records and files are only returned to the authenticated owner.
+- Profile/repository creation and profile updates require a valid Supabase user.
+- Starring requires a valid user and a repository the user can read.
+- File writes/deletes require a valid user whose Auth UUID exactly matches the repository owner UUID in the registry.
+- Usernames are unique case-insensitively and validated server-side.
+- Usernames are immutable in this release because changing a username requires a safe migration of all file paths under that username.
+- The GitHub storage repository must remain private. The GitHub token must remain in the Edge Function secret store.
 
-The Edge Function gateway has `verify_jwt=false` only because it supports anonymous reads of public repositories. It manually validates any supplied bearer token with Supabase Auth, and rejects unauthenticated writes.
+The function keeps `verify_jwt=false` because public repository reads are supported. It manually validates every supplied bearer token and rejects unauthenticated writes.
 
-## 4. Git history trade-offs
+## 4. File API limits and history trade-offs
 
-All user repositories share the storage repository's `main` branch. Each Contents API file write makes a commit in that shared Git history. This is a practical first storage backend, but it is not equivalent to independent native Git repositories:
-- Commits from different app repositories share one GitHub history.
-- Multi-file changes are not atomic yet.
-- App-level branch names are not mapped to separate Git refs yet.
-- The UI must filter and present app-level history using repository-scoped metadata in a later phase.
+- 750 KiB maximum file size per write.
+- 1,024 UTF-8 bytes maximum path length.
+- Maximum 20 path segments.
+- Relative paths only; rejects absolute paths, empty segments, backslashes, control characters, `.`, and `..`.
+- Each file change creates a separate commit on the shared storage repository's `main` branch.
+- This is not equivalent to independent native Git repositories: histories are shared, branch names are not independently mapped, and multi-file writes are not atomic.
+- Metadata writes use GitHub Contents API blob SHA optimistic concurrency. Concurrent registry mutations may receive HTTP 409/422 and should be retried after reloading the registry.
 
-A future Git Data API implementation can batch multiple file changes into one tree/commit and improve app-level commit mapping.
+## 5. Migration state and deferred cleanup
 
-## 5. Supabase Storage schema from the earlier design
+The existing account UUID `d8739e55-d640-4ba3-ab94-9ac18e07d5df` is mapped to username `niklas-s2013` in the private registry. The two test repository rows were deleted before migration; the account itself was retained. No repository records were migrated because there were no remaining repositories.
 
-The earlier `repository-blobs` bucket and repository blob/tree/commit metadata tables were created during the initial architecture phase, but this GitHub-backed implementation does not upload file contents to that bucket. No user file content has been migrated. Keep the existing schema for now; do not write new content to it. A later cleanup migration can remove unused Storage policies/tables after the new workflow is verified.
+The old Supabase tables and `repository-blobs` bucket are intentionally left in place for now. They are no longer read or written by the frontend/Edge Function. Drop them only in a separately reviewed cleanup after end-to-end verification.
 
-## 6. Build jobs and deployment artifacts
+## 6. Build jobs and Pages
 
-Build jobs, build artifacts, and Pages deployments are not implemented by this backend yet. Future workers should fetch a repository snapshot through the authenticated backend and store build output separately from source files. Never execute arbitrary repository code in an Edge Function or with privileged backend credentials.
-
-## 7. Build isolation requirements
-
-Initial supported targets should remain limited to static HTML/CSS/JavaScript and a controlled Vite build. Do not execute arbitrary shell commands, Dockerfiles, native addons, server-side runtimes, or unrestricted network workloads. Build workers must be isolated, ephemeral, resource-limited, and must not receive the GitHub storage token or Supabase secret keys.
+Build jobs, build artifacts, and Pages deployments are not implemented. Future workers must fetch immutable repository snapshots and execute builds in isolated, ephemeral, resource-limited environments. Never execute arbitrary repository code in an Edge Function or with privileged backend credentials.
