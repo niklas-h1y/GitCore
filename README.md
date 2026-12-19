@@ -1,70 +1,53 @@
 # GitHub Workspace
 
-A responsive GitHub-inspired developer workspace prototype connected to Supabase for authentication and persistent repository metadata.
+A responsive GitHub-inspired developer workspace prototype. Supabase provides identity and sessions; a private GitHub repository stores workspace metadata and all repository files.
 
 ## Run locally
 
-No build step is required.
+1. Clone this repository.
+2. Open `index.html` in a browser or serve the folder with a static file server.
+3. The app loads Supabase JS from jsDelivr and uses the project's public publishable key.
 
-1. Clone the repository.
-2. Open `index.html` in a browser, or serve the folder with any static file server.
-3. The app loads Supabase JS from jsDelivr and connects using the project's public publishable key, which is safe to use in browser code when Row Level Security is enabled.
+## Architecture
 
-## Connected features
+- **Application UI:** this repository, `niklas-h1y/Github`.
+- **Identity:** Supabase Auth (email/password, sessions, user UUIDs).
+- **Trusted API:** Supabase Edge Function `github-storage`.
+- **Private storage:** `niklas-h1y/Github-Storage`.
+- **Metadata source of truth:** `.github-workspace/registry.json` in the private storage repository.
+- **File layout:** `<username>/<repository-name>/<relative-file-path>`.
 
-- Email/password account creation and sign-in through Supabase Auth.
-- Persistent repository creation and listing in Postgres.
-- Public and private repository visibility.
-- Repository starring and un-starring for signed-in users.
-- Search and language filtering.
-- Responsive dashboard layout and mobile navigation.
+The registry maps immutable Supabase Auth user UUIDs to unique usernames and stores profile fields, repository metadata, visibility, default branches, and stars. Repository file contents live beside those records in the same private GitHub repository. Empty repositories have metadata only; Git creates the username/repository folder path when the first file is committed.
 
-## Supabase setup
+## Security model
 
-The current connected Supabase project is `txabbzuocgukuazwxefv` in the Frankfurt region.
+- Browser code contains only the Supabase project URL and publishable key.
+- The GitHub fine-grained token is stored only as the Supabase Edge Function secret `GITHUB_TOKEN`.
+- The Edge Function validates Supabase access tokens with Supabase Auth. It derives the owner UUID and username from the private registry; it never trusts a client-supplied owner or storage prefix.
+- Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
+- Creating repositories, updating profiles, starring, and writing/deleting files require a valid Supabase user session. Only the repository owner can write or delete files.
+- Keep `Github-Storage` private. The token needs repository access with **Contents: Read and write** and **Metadata: Read-only**. Never put the token in browser code or commit it.
 
-The database migrations create:
+## Current implementation
 
-- `public.profiles` — user profile metadata.
-- `public.repositories` — repository metadata and visibility.
-- `public.repository_stars` — per-user stars.
+- Supabase email/password signup, sign-in, session handling, and sign-out.
+- Username selection during signup; the existing account remains mapped to `niklas-s2013`.
+- Private GitHub registry-backed profiles, repositories, visibility, and stars.
+- Repository directory browser, nested folder navigation, text-file create/edit, multiple-file and folder upload, and binary download.
+- File writes are limited to 750 KiB per file and create individual commits on the storage repository's `main` branch.
+- Registry updates use GitHub's file SHA as an optimistic concurrency check. Concurrent metadata writes can return a conflict; reload and retry rather than silently overwriting another update.
+- Usernames are currently immutable after signup because changing them safely requires moving the associated storage prefix.
 
-Row Level Security is enabled on all three tables. Anonymous visitors can read public repositories. Signed-in users can create and manage their own repositories and their own stars. Private repositories are only visible to their owner.
+## Known limitations
 
-The browser uses only the Supabase project URL and publishable key. Never put a database password, Supabase secret/service-role key, or GitHub personal access token in frontend code or commit them to this repository.
+The current storage backend is a shared Git repository, not one native Git repository per workspace repository. Independent branch refs, atomic multi-file commits, repository-scoped commit history, rename/delete UI, issues, pull requests, collaborators, build workers, and Pages publishing remain future work. The UI and backend have not yet been browser-tested end to end.
 
-## Repository file storage
-
-Repository metadata and visibility remain in Supabase. File content is designed to live in one private GitHub repository named `Github-Storage`, under `<username>/<repository>/<path>`. Empty app repositories do not create folders; the first committed file creates the path. The Supabase Edge Function `github-storage` has been deployed with list/read/write/delete actions and reads the `GITHUB_TOKEN` secret server-side.
-
-Before file operations can succeed, create a **private** GitHub repository named `Github-Storage` under `niklas-h1y`, then ensure the fine-grained token stored as Supabase secret `GITHUB_TOKEN` has access to that repository and `Contents: Read and write` plus `Metadata: Read-only`. Never expose that token in browser code.
-
-The first backend version limits each file to 750 KiB and commits each file separately to the storage repository's `main` branch. The repository page now has a directory browser, nested-folder navigation, text-file create/edit, multi-file upload, folder upload, and binary download. All app repositories share that Git history; independent branch mapping, atomic multi-file commits, rename/delete UI, and end-to-end verification are still pending. The earlier Supabase Storage bucket/schema is dormant and is not used by this backend.
-
-## Current limitations
-
-This is not yet a complete GitHub API clone. The file browser/editor/upload UI and deployed file-storage backend are implemented, but end-to-end file operations are blocked until the private `Github-Storage` repository exists and is accessible to the token. Repository-scoped commit history, rename/delete UI, issues, pull requests, collaborators, build workers, and Pages publishing remain to be implemented.
+The previous Supabase `profiles`, `repositories`, `repository_stars` tables and the earlier repository-content tables/bucket are no longer used as app data sources. They have not been dropped as part of this migration.
 
 ## Project structure
 
-- `index.html` — application shell, repository modal, and authentication dialog
+- `index.html` — application shell and dialogs
 - `styles.css` — responsive visual system
-- `app.js` — Supabase client, authentication, repository CRUD, and stars
-
-
-## Profile and repositories experience
-
-The main page now recreates a GitHub-style user profile and repository listing:
-- Profile avatar, display name, username, bio, location, and website.
-- Edit Profile dialog with persistent Supabase profile updates.
-- Repository search, visibility filter, language filter, and sorting.
-- New Repository dialog with Public and Private visibility choices.
-- Repository metadata is stored in Supabase; the selected visibility is saved as `public` or `private`.
-
-### Privacy model
-- Public repositories can be read by visitors.
-- Private repositories can only be read by their owner under Row Level Security.
-- Repository creation and profile updates require an authenticated user.
-- The browser uses only the Supabase publishable key. RLS policies enforce access; hiding a repository in the UI is not used as a security boundary.
-
-The profile table includes `bio`, `location`, and `website` fields in addition to username, display name, and avatar URL.
+- `app.js` — Supabase Auth client and UI workflows; metadata/file API calls go through `github-storage`
+- `supabase/functions/github-storage/index.ts` — trusted metadata and file API
+- `plans/` — implementation plans and architecture notes
