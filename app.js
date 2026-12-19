@@ -264,9 +264,14 @@ async function loadRepositoryFiles(repo,path=""){
  $("#repo-path-bar").innerHTML=crumbs.join("");
  document.querySelectorAll("[data-crumb]").forEach(button=>button.addEventListener("click",()=>loadRepositoryFiles(repo,button.dataset.crumb)));
  if(!entries.length){
-  $("#repo-file-browser").classList.add("hidden");$("#repo-empty-files").classList.remove("hidden");
-  $("#repo-empty-files").querySelector("h2").textContent=path?"This folder is empty":"This repository is empty";
-  $("#repo-empty-files").querySelector("p").textContent="Add a file here to get started.";
+  if(!path){
+   $("#repo-file-browser").classList.add("hidden");$("#repo-empty-files").classList.remove("hidden");
+   $("#repo-empty-files").querySelector("h2").textContent="This repository is empty";
+   $("#repo-empty-files").querySelector("p").textContent="Add your first file to get started.";
+  }else{
+   $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
+   $("#repo-file-list").innerHTML='<div class="repo-file-loading">This folder is empty.</div>';
+  }
   return;
  }
  $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
@@ -302,7 +307,7 @@ on("#repo-file-form","submit",async e=>{
  e.preventDefault();if(!currentRepository)return;
  const path=$("#repo-file-path").value.trim(),content=$("#repo-file-content").value,message=$("#repo-file-message").value.trim();
  const button=$("#repo-file-save");button.disabled=true;
- const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message}});
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message,replace:editingRepositoryFile}});
  button.disabled=false;
  if(error||data?.error){toast(data?.error||error?.message||"Could not save file.");return;}
  closeModal("repo-file-modal");toast("File committed successfully.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);
@@ -318,7 +323,7 @@ async function uploadSelectedFiles(input){
   const relative=file.webkitRelativePath||file.name;
   const path=(currentRepositoryPath?currentRepositoryPath+"/":"")+relative;
   const content_base64=bytesToBase64(await file.arrayBuffer());
-  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative}});
+  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative,replace:false}});
   if(error||data?.error){toast(data?.error||error?.message||("Could not upload "+file.name));break;}
   completed++;
  }
