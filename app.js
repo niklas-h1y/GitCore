@@ -4,7 +4,7 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
 let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin";
-const fallbackUsername="niklas-h1y";
+const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-h1y";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function toast(message){const el=$("#toast");if(!el)return;el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),3200);}
 function initials(name){return (name||"N").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"N";}
