@@ -120,7 +120,9 @@ on("#global-create","click",()=>$("#new-repo").click());
 on("#repo-form","submit",async e=>{
  e.preventDefault();if(!user){toast("Sign in first.");return;}
  const button=$("#create-repo-submit");button.disabled=true;
- const payload={owner_id:user.id,name:$("#repo-name").value.trim(),description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value,default_branch:"main"};
+ const repoName=$("#repo-name").value.trim();
+ if(!/^[A-Za-z0-9._-]{1,100}$/.test(repoName)||repoName==="."||repoName===".."){button.disabled=false;toast("Use only letters, numbers, dots, underscores, and hyphens in repository names.");return;}
+ const payload={owner_id:user.id,name:repoName,description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value,default_branch:"main"};
  const {error}=await db.from("repositories").insert(payload);
  button.disabled=false;
  if(error){toast(error.code==="23505"?"You already have a repository with that name.":error.message);return;}
