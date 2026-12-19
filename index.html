@@ -12,12 +12,12 @@
 <body>
 <header class="global-header">
   <button class="icon-button mobile-menu" id="mobile-menu" aria-label="Open menu">☰</button>
-  <a class="github-mark" href="#overview" aria-label="GitHub home">●</a>
+  <a class="github-mark" href="#overview" aria-label="GitHub home"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.1c-3.1.67-3.76-1.32-3.76-1.32-.5-1.28-1.24-1.62-1.24-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 1.7 2.62 1.21 3.26.93.1-.72.39-1.21.71-1.49-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.29-2.61 5.23-5.1 5.5.4.35.76 1.03.76 2.08v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg></a>
+  <div class="repo-identity"><a href="#overview">niklas-h1y</a><span class="slash">/</span><button class="repo-switch"><strong>Github</strong><span>⌄</span></button></div>
   <button class="mobile-repo-switch">niklas-h1y / <strong>Github</strong>⌄</button>
-  <div class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Search or jump to..."><kbd>/</kbd></div>
-  <div class="header-actions"><button class="header-icon" aria-label="Create">＋⌄</button><button class="header-icon" aria-label="Issues">⊙</button><button class="header-icon" aria-label="Pull requests">⑂</button><button class="header-icon" aria-label="Inbox">▱</button><button class="avatar top-avatar" aria-label="Profile">N</button><button class="auth-button" id="auth-button">Sign in</button></div>
+  <div class="global-search"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m11.5 11.5 3.2 3.2M12.3 6.9a5.4 5.4 0 1 1-10.8 0 5.4 5.4 0 0 1 10.8 0Z"/></svg><input id="global-search" type="search" placeholder="Search or jump to..."><kbd>/</kbd></div>
+  <div class="header-actions"><button class="header-icon create-menu" aria-label="Create">＋ <span>⌄</span></button><button class="header-icon" aria-label="Issues">◉</button><button class="header-icon" aria-label="Pull requests">⑂</button><button class="header-icon" aria-label="Inbox">▱</button><button class="avatar top-avatar" aria-label="Profile">N</button><button class="auth-button" id="auth-button">Sign in</button></div>
 </header>
-<div class="repo-identity"><span class="octo-mini">◉</span><a href="#overview">niklas-h1y</a><span class="slash">/</span><strong>Github</strong><span class="visibility-badge">Public</span></div>
 <nav class="repo-tabs" aria-label="Repository navigation">
   <a class="repo-tab active nav-item" href="#overview" data-view="overview"><span>〈〉</span> Code</a>
   <a class="repo-tab nav-item" href="#issues" data-view="issues"><span>⊙</span> Issues</a>
@@ -33,14 +33,14 @@
 <section class="content" id="view-overview">
   <div class="repo-title-row">
     <div class="repo-title"><div class="repo-avatar">▦</div><h1>Github</h1><span class="visibility-badge">Public</span></div>
-    <div class="repo-actions"><button class="gh-button">♧ Pin</button><button class="gh-button">◉ Watch <b>0</b>⌄</button><button class="gh-button">⑂ Fork <b>0</b></button><button class="gh-button">☆ Star <b>0</b></button></div>
+    <div class="repo-actions"><button class="gh-button">♧ <span>Pin</span></button><button class="gh-button">◉ <span>Watch</span> <b>0</b><span>⌄</span></button><button class="gh-button">⑂ <span>Fork</span> <b>0</b></button><button class="gh-button">☆ <span>Star</span> <b>0</b><span class="split-arrow">⌄</span></button></div>
   </div>
   <div class="repo-body">
     <section class="main-column">
       <div class="code-toolbar">
-        <button class="gh-button branch-button">⑂ <strong>main</strong>⌄</button>
+        <button class="gh-button branch-button"><span class="branch-glyph">⑂</span><strong>main</strong><span>⌄</span></button>
         <div class="branch-meta"><span>⑂</span><span>◇</span></div>
-        <div class="code-actions"><button class="gh-button" id="view-all-repos">Go to file</button><button class="gh-button square-button" id="new-repo" aria-label="Add">＋</button><button class="code-button">〈〉 Code⌄</button></div>
+        <div class="code-actions"><button class="gh-button" id="view-all-repos">Go to file</button><button class="gh-button square-button" id="new-repo" aria-label="Add">＋</button><button class="code-button"><span>〈〉</span> Code <span>⌄</span></button></div>
       </div>
       <div class="file-card">
         <div class="latest-commit"><div class="avatar commit-avatar">N</div><strong>niklas-h1y</strong><span id="latest-commit-message">docs: add pull-requests implementation plan</span><span class="commit-hash">c5d354d · recently</span><span class="history-icon">◷</span></div>
