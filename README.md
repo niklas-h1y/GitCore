@@ -42,3 +42,21 @@ This is not yet a complete GitHub API clone. Repository records are stored in Su
 - `index.html` — application shell, repository modal, and authentication dialog
 - `styles.css` — responsive visual system
 - `app.js` — Supabase client, authentication, repository CRUD, and stars
+
+
+## Profile and repositories experience
+
+The main page now recreates a GitHub-style user profile and repository listing:
+- Profile avatar, display name, username, bio, location, and website.
+- Edit Profile dialog with persistent Supabase profile updates.
+- Repository search, visibility filter, language filter, and sorting.
+- New Repository dialog with Public and Private visibility choices.
+- Repository metadata is stored in Supabase; the selected visibility is saved as `public` or `private`.
+
+### Privacy model
+- Public repositories can be read by visitors.
+- Private repositories can only be read by their owner under Row Level Security.
+- Repository creation and profile updates require an authenticated user.
+- The browser uses only the Supabase publishable key. RLS policies enforce access; hiding a repository in the UI is not used as a security boundary.
+
+The profile table includes `bio`, `location`, and `website` fields in addition to username, display name, and avatar URL.
