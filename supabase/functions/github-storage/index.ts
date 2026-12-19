@@ -12,7 +12,10 @@ const corsHeaders = {
   "Content-Type": "application/json",
 };
 type User = { id: string; email?: string; user_metadata?: Record<string, unknown> };
+type IssueComment = { id: string; author_id: string; author_username: string; body: string; created_at: string };
+type Issue = { id: string; number: number; title: string; body: string; state: "open" | "closed"; author_id: string; author_username: string; created_at: string; updated_at: string; labels: string[]; comments: IssueComment[] };
 type Repo = {
+  issues?: Issue[]; next_issue_number?: number;
   id: string; owner_id: string; name: string; description: string; visibility: "public" | "private";
   default_branch: string; language: string | null; created_at: string; updated_at: string; stars: string[]; branches?: { name: string; ref: string; created_at: string }[]; pull_requests?: any[]; next_pull_number?: number;
 };
@@ -218,7 +221,7 @@ Deno.serve(async (req: Request) => {
     const repo: Repo = {
       id: crypto.randomUUID(), owner_id: user.id, name,
       description: typeof body.description === "string" ? body.description.trim().slice(0, 500) : "",
-      visibility, default_branch: "main", language: null, created_at: now, updated_at: now, stars: [],
+      visibility, default_branch: "main", language: null, created_at: now, updated_at: now, stars: [], issues: [], next_issue_number: 1,
     };
     owner.repositories.push(repo); owner.updated_at = now;
     const saved = await writeRegistry(githubToken, registry, registrySha);
@@ -254,106 +257,103 @@ Deno.serve(async (req: Request) => {
   }
 
 
-  // Branches and pull requests use isolated Git refs inside the private storage repository.
-  // The shared storage repository's default branch is never renamed or force-pushed.
-  const findRepo = (repositoryId: string) => {
+  const locateRepo = (repositoryId: string) => {
     const pair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((item) => item.id === repositoryId));
-    const repo = pair?.[1].repositories.find((item) => item.id === repositoryId);
-    return { ownerId: pair?.[0], owner: pair?.[1], repo };
+    return { ownerId: pair?.[0], owner: pair?.[1], repo: pair?.[1]?.repositories.find((item) => item.id === repositoryId) };
   };
-  const branchRecord = (repo: Repo, name: string) => {
-    if (name === repo.default_branch || name === "main") return { name: repo.default_branch, ref: "main" };
+  const getBranch = (repo: Repo, name: string) => {
+    if (name === repo.default_branch) return { name: repo.default_branch, ref: "main" };
     return (repo.branches || []).find((item) => item.name === name) || null;
   };
   if (["list_branches", "create_branch", "list_pull_requests", "create_pull_request", "merge_pull_request", "close_pull_request", "get_pull_request_diff"].includes(action)) {
     const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
-    const { ownerId, owner, repo } = findRepo(repositoryId);
-    if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found." });
-    if (action === "list_branches") return response(200, { branches: [{ name: repo.default_branch, protected: true }, ...(repo.branches || []).map(({name}) => ({name, protected:false}))] });
+    const { ownerId, owner, repo } = locateRepo(repositoryId);
+    if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or you do not have permission to access it." });
+    if (action === "list_branches") return response(200, { branches: [{ name: repo.default_branch, protected: true }, ...(repo.branches || []).map(({ name }) => ({ name, protected: false }))] });
     if (action === "create_branch") {
       if (!user || user.id !== ownerId) return response(403, { error: "Only the repository owner can create branches." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,80}$/.test(name) || name.includes("..") || name.endsWith("/") || name.includes("//") || name === repo.default_branch) return response(400, { error: "Enter a valid branch name." });
       repo.branches ||= [];
-      if (repo.branches.some((b) => b.name.toLowerCase() === name.toLowerCase())) return response(409, { error: "That branch already exists." });
-      const sourceName = typeof body.from === "string" ? body.from : repo.default_branch;
-      const source = branchRecord(repo, sourceName);
+      if (repo.branches.some((branch) => branch.name.toLowerCase() === name.toLowerCase())) return response(409, { error: "That branch already exists." });
+      const source = getBranch(repo, typeof body.from === "string" ? body.from : repo.default_branch);
       if (!source) return response(404, { error: "The source branch does not exist." });
-      const sourceCommit = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/" + encodeURIComponent(source.ref).replace(/%2F/g, "/"));
+      const sourceCommit = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/" + encodeURIComponent(source.ref));
       if (!sourceCommit.ok || typeof sourceCommit.data?.object?.sha !== "string") return response(502, { error: "Could not read the source branch commit." });
       const internalRef = "workspace/" + repo.id + "/" + name;
-      const created = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/git/refs", { method:"POST", body:JSON.stringify({ref:"refs/heads/" + internalRef, sha:sourceCommit.data.object.sha}) });
+      const created = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/git/refs", { method: "POST", body: JSON.stringify({ ref: "refs/heads/" + internalRef, sha: sourceCommit.data.object.sha }) });
       if (!created.ok) return response(created.status === 422 ? 409 : 502, { error: "GitHub could not create the branch." });
-      repo.branches.push({name, ref:internalRef, created_at:new Date().toISOString()});
-      repo.updated_at = new Date().toISOString();
+      repo.branches.push({ name, ref: internalRef, created_at: new Date().toISOString() });
       const saved = await writeRegistry(githubToken, registry, registrySha);
-      if (!saved.ok) return response(saved.conflict ? 409 : 502, {error:"Branch created, but workspace metadata could not be saved. Reload before retrying."});
-      return response(200, {branch:{name}});
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Branch created, but metadata could not be saved. Reload before retrying." });
+      return response(200, { branch: { name } });
     }
     if (action === "list_pull_requests") {
-      const pulls = (repo.pull_requests || []).map((p:any) => ({...p, can_merge:p.state === "open" && !!user && user.id === ownerId}));
-      return response(200, {pull_requests:pulls, open_count:pulls.filter((p:any)=>p.state==="open").length, closed_count:pulls.filter((p:any)=>p.state!=="open").length});
+      const pulls = (repo.pull_requests || []).map((pull: any) => ({ ...pull, can_merge: !!user && user.id === ownerId && pull.state === "open" }));
+      return response(200, { pull_requests: pulls, open_count: pulls.filter((pull: any) => pull.state === "open").length, closed_count: pulls.filter((pull: any) => pull.state !== "open").length });
     }
     if (action === "create_pull_request") {
-      if (!user) return response(401, {error:"Sign in to open a pull request."});
-      if (user.id !== ownerId) return response(403, {error:"Only the repository owner can open pull requests in this repository."});
-      const title = typeof body.title === "string" ? body.title.trim().slice(0,200) : "";
-      const description = typeof body.body === "string" ? body.body.trim().slice(0,20000) : "";
-      const headName = typeof body.head === "string" ? body.head : "";
-      const baseName = typeof body.base === "string" ? body.base : repo.default_branch;
-      const head = branchRecord(repo, headName), base = branchRecord(repo, baseName);
-      if (!title) return response(400, {error:"A pull request title is required."});
-      if (!head || !base || head.ref === base.ref) return response(400, {error:"Choose two different existing branches."});
+      if (!user) return response(401, { error: "Sign in to open a pull request." });
+      if (user.id !== ownerId) return response(403, { error: "Only the repository owner can open pull requests in this repository." });
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "";
+      const description = typeof body.body === "string" ? body.body.trim().slice(0, 20000) : "";
+      const head = getBranch(repo, typeof body.head === "string" ? body.head : "");
+      const base = getBranch(repo, typeof body.base === "string" ? body.base : repo.default_branch);
+      if (!title) return response(400, { error: "A pull request title is required." });
+      if (!head || !base || head.ref === base.ref) return response(400, { error: "Choose two different existing branches." });
       repo.pull_requests ||= []; repo.next_pull_number ||= 1;
-      const duplicate = repo.pull_requests.find((p:any)=>p.state==="open" && p.head.ref===head.ref && p.base.ref===base.ref);
-      if (duplicate) return response(409, {error:"An open pull request already exists for these branches."});
-      const compare = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/compare/" + encodeURIComponent(base.ref).replace(/%2F/g,"/") + "..." + encodeURIComponent(head.ref).replace(/%2F/g,"/"));
-      if (!compare.ok) return response(502, {error:"Could not compare the selected branches."});
+      if (repo.pull_requests.some((pull: any) => pull.state === "open" && pull.head.ref === head.ref && pull.base.ref === base.ref)) return response(409, { error: "An open pull request already exists for these branches." });
+      const compare = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/compare/" + encodeURIComponent(base.ref) + "..." + encodeURIComponent(head.ref));
+      if (!compare.ok || !Array.isArray(compare.data?.files)) return response(502, { error: "Could not compare the selected branches." });
       const prefix = owner!.username + "/" + repo.name + "/";
-      const files = Array.isArray(compare.data?.files) ? compare.data.files.filter((f:any)=>typeof f.filename==="string" && f.filename.startsWith(prefix)).map((f:any)=>({path:f.filename.slice(prefix.length),status:f.status,additions:f.additions,deletions:f.deletions,changes:f.changes})) : [];
-      if (!files.length) return response(409, {error:"There are no file changes between these branches to review."});
+      const files = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix)).slice(0, 50).map((file: any) => ({
+        path: file.filename.slice(prefix.length), status: file.status, additions: file.additions, deletions: file.deletions,
+        changes: file.changes, patch: typeof file.patch === "string" ? file.patch.slice(0, 12000) : null,
+      }));
+      if (!files.length) return response(409, { error: "There are no file changes between these branches to review." });
       const now = new Date().toISOString();
-      const pull = {id:crypto.randomUUID(),number:repo.next_pull_number++,title,body:description,state:"open",author_id:user.id,author_username:registry.users[user.id].username,head:{name:head.name,ref:head.ref},base:{name:base.name,ref:base.ref},created_at:now,updated_at:now,merged_at:null,files};
-      repo.pull_requests.push(pull); repo.updated_at=now;
-      const saved=await writeRegistry(githubToken,registry,registrySha);
-      if(!saved.ok)return response(saved.conflict?409:502,{error:"Could not save the pull request. Reload and retry."});
-      return response(200,{pull_request:pull});
+      const pull = { id: crypto.randomUUID(), number: repo.next_pull_number++, title, body: description, state: "open", author_id: user.id, author_username: registry.users[user.id].username, head: { name: head.name, ref: head.ref }, base: { name: base.name, ref: base.ref }, created_at: now, updated_at: now, merged_at: null, files };
+      repo.pull_requests.push(pull);
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not save the pull request. Reload and retry." });
+      return response(200, { pull_request: pull });
     }
     const pullId = typeof body.pull_request_id === "string" ? body.pull_request_id : "";
-    const pull = (repo.pull_requests || []).find((p:any)=>p.id===pullId || String(p.number)===pullId);
-    if (!pull) return response(404,{error:"Pull request not found."});
-    if (action === "get_pull_request_diff") return response(200,{pull_request:pull,files:pull.files || []});
-    if (!user || user.id !== ownerId) return response(403,{error:"Only the repository owner can update or merge pull requests."});
+    const pull = (repo.pull_requests || []).find((item: any) => item.id === pullId || String(item.number) === pullId);
+    if (!pull) return response(404, { error: "Pull request not found." });
+    if (action === "get_pull_request_diff") return response(200, { pull_request: pull, files: pull.files || [] });
+    if (!user || user.id !== ownerId) return response(403, { error: "Only the repository owner can update or merge pull requests." });
+    if (pull.state !== "open") return response(409, { error: "This pull request is no longer open." });
     if (action === "close_pull_request") {
-      if (pull.state !== "open") return response(409,{error:"This pull request is not open."});
-      pull.state="closed";pull.updated_at=new Date().toISOString();
+      pull.state = "closed"; pull.updated_at = new Date().toISOString();
     } else {
-      if (pull.state !== "open") return response(409,{error:"Only open pull requests can be merged."});
-      const compare=await githubRequest(githubToken,"/repos/"+STORAGE_REPOSITORY+"/compare/"+encodeURIComponent(pull.base.ref).replace(/%2F/g,"/")+"..."+encodeURIComponent(pull.head.ref).replace(/%2F/g,"/"));
-      if (!compare.ok || !Array.isArray(compare.data?.files)) return response(502,{error:"Could not calculate the merge changes."});
-      const prefix=owner!.username+"/"+repo.name+"/";
-      const changed=compare.data.files.filter((f:any)=>typeof f.filename==="string"&&f.filename.startsWith(prefix));
+      const compare = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/compare/" + encodeURIComponent(pull.base.ref) + "..." + encodeURIComponent(pull.head.ref));
+      if (!compare.ok || !Array.isArray(compare.data?.files)) return response(502, { error: "Could not calculate the merge changes." });
+      const prefix = owner!.username + "/" + repo.name + "/";
+      const changed = compare.data.files.filter((file: any) => typeof file.filename === "string" && file.filename.startsWith(prefix)).slice(0, 50);
       for (const file of changed) {
-        const path=file.filename;
-        const baseUrl="/repos/"+STORAGE_REPOSITORY+"/contents/"+encodePath(path);
-        const baseCurrent=await githubRequest(githubToken,baseUrl+"?ref="+encodeURIComponent(pull.base.ref));
-        if(file.status==="removed") {
-          if(baseCurrent.ok && typeof baseCurrent.data?.sha==="string") {
-            const del=await githubRequest(githubToken,baseUrl,{method:"DELETE",body:JSON.stringify({message:"Merge pull request #"+pull.number+": "+pull.title,sha:baseCurrent.data.sha,branch:pull.base.ref})});
-            if(!del.ok)return response(502,{error:"Merge stopped while deleting "+file.filename+". No rollback was performed."});
+        const path = file.filename;
+        const contentsUrl = "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(path);
+        const baseFile = await githubRequest(githubToken, contentsUrl + "?ref=" + encodeURIComponent(pull.base.ref));
+        if (file.status === "removed") {
+          if (baseFile.ok && typeof baseFile.data?.sha === "string") {
+            const deleted = await githubRequest(githubToken, contentsUrl, { method: "DELETE", body: JSON.stringify({ message: "Merge pull request #" + pull.number + ": " + pull.title, sha: baseFile.data.sha, branch: pull.base.ref }) });
+            if (!deleted.ok) return response(502, { error: "Merge stopped while deleting " + file.filename + ". Review the target branch before retrying." });
           }
         } else {
-          const headCurrent=await githubRequest(githubToken,baseUrl+"?ref="+encodeURIComponent(pull.head.ref));
-          if(!headCurrent.ok || typeof headCurrent.data?.content!=="string")return response(502,{error:"Could not read changed file "+file.filename+" from the source branch."});
-          const put=await githubRequest(githubToken,baseUrl,{method:"PUT",body:JSON.stringify({message:"Merge pull request #"+pull.number+": "+pull.title,content:headCurrent.data.content.replace(/\n/g,""),branch:pull.base.ref,...(baseCurrent.ok&&typeof baseCurrent.data?.sha==="string"?{sha:baseCurrent.data.sha}:{})})});
-          if(!put.ok)return response(502,{error:"Merge stopped while updating "+file.filename+". No rollback was performed."});
+          const headFile = await githubRequest(githubToken, contentsUrl + "?ref=" + encodeURIComponent(pull.head.ref));
+          if (!headFile.ok || typeof headFile.data?.content !== "string") return response(502, { error: "Could not read changed file " + file.filename + " from the source branch." });
+          const payload: Record<string, unknown> = { message: "Merge pull request #" + pull.number + ": " + pull.title, content: headFile.data.content.replace(/\n/g, ""), branch: pull.base.ref };
+          if (baseFile.ok && typeof baseFile.data?.sha === "string") payload.sha = baseFile.data.sha;
+          const updated = await githubRequest(githubToken, contentsUrl, { method: "PUT", body: JSON.stringify(payload) });
+          if (!updated.ok) return response(502, { error: "Merge stopped while updating " + file.filename + ". Review the target branch before retrying." });
         }
       }
-      pull.state="merged";pull.merged_at=new Date().toISOString();pull.updated_at=pull.merged_at;
+      pull.state = "merged"; pull.merged_at = new Date().toISOString(); pull.updated_at = pull.merged_at;
     }
-    const saved=await writeRegistry(githubToken,registry,registrySha);
-    if(!saved.ok)return response(saved.conflict?409:502,{error:"Pull request updated, but metadata save failed. Reload to verify its state."});
-    return response(200,{pull_request:pull});
+    const saved = await writeRegistry(githubToken, registry, registrySha);
+    if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Pull request updated, but metadata save failed. Reload to verify its state." });
+    return response(200, { pull_request: pull });
   }
 
   if (["list", "read", "write", "delete"].includes(action)) {
@@ -373,7 +373,7 @@ Deno.serve(async (req: Request) => {
     const encoded = encodePath(fullPath);
     const requestedBranch = typeof body.branch === "string" ? body.branch : repo.default_branch;
     const selectedBranch = (repo.branches || []).find((item) => item.name === requestedBranch);
-    if (requestedBranch !== repo.default_branch && !selectedBranch) return response(404, {error:"Branch not found."});
+    if (requestedBranch !== repo.default_branch && !selectedBranch) return response(404, { error: "Branch not found." });
     const storageRef = selectedBranch?.ref || "main";
     const ref = "?ref=" + encodeURIComponent(storageRef);
 
@@ -435,6 +435,57 @@ Deno.serve(async (req: Request) => {
     repo.updated_at = new Date().toISOString();
     await writeRegistry(githubToken, registry, registrySha);
     return response(200, { path: relativePath, commit_sha: deleted.data?.commit?.sha || null, message: "File deleted." });
+  }
+
+
+  if (["list_issues", "create_issue", "update_issue", "add_issue_comment"].includes(action)) {
+    const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
+    const ownerPair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((repo) => repo.id === repositoryId));
+    const ownerId = ownerPair?.[0]; const owner = ownerPair?.[1];
+    const repo = owner?.repositories.find((item) => item.id === repositoryId);
+    if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or you do not have permission to access it." });
+    if (!Array.isArray(repo.issues)) repo.issues = [];
+    if (action === "list_issues") {
+      const state = body.state === "closed" ? "closed" : body.state === "all" ? "all" : "open";
+      const issues = repo.issues.filter((issue) => state === "all" || issue.state === state).sort((a, b) => b.number - a.number);
+      return response(200, { issues, open_count: repo.issues.filter((issue) => issue.state === "open").length, closed_count: repo.issues.filter((issue) => issue.state === "closed").length });
+    }
+    if (!user) return response(401, { error: "Sign in to participate in issues." });
+    if (repo.visibility === "private" && user.id !== ownerId) return response(403, { error: "Only the repository owner can access issues in this private repository." });
+    const username = registry.users[user.id]?.username || (user.email || "user").split("@")[0];
+    if (action === "create_issue") {
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "";
+      const description = typeof body.body === "string" ? body.body.trim().slice(0, 20000) : "";
+      if (!title) return response(400, { error: "An issue title is required." });
+      const nextNumber = Math.max(Number(repo.next_issue_number) || 1, ...repo.issues.map((item) => item.number + 1));
+      const now = new Date().toISOString();
+      const labels = Array.isArray(body.labels) ? body.labels.filter((v: unknown) => typeof v === "string").map((v: string) => v.trim().slice(0, 40)).filter(Boolean).slice(0, 10) : [];
+      const issue: Issue = { id: crypto.randomUUID(), number: nextNumber, title, body: description, state: "open", author_id: user.id, author_username: username, created_at: now, updated_at: now, labels, comments: [] };
+      repo.issues.push(issue); repo.next_issue_number = nextNumber + 1; repo.updated_at = now; owner.updated_at = now;
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not save this issue. Reload and retry." });
+      return response(200, { issue });
+    }
+    const issueId = typeof body.issue_id === "string" ? body.issue_id : "";
+    const issue = repo.issues.find((item) => item.id === issueId);
+    if (!issue) return response(404, { error: "Issue not found." });
+    if (action === "update_issue") {
+      if (user.id !== ownerId && user.id !== issue.author_id) return response(403, { error: "Only the issue author or repository owner can edit or close this issue." });
+      if (typeof body.title === "string") { const title = body.title.trim().slice(0, 200); if (!title) return response(400, { error: "Issue title cannot be empty." }); issue.title = title; }
+      if (typeof body.body === "string") issue.body = body.body.trim().slice(0, 20000);
+      if (body.state === "open" || body.state === "closed") issue.state = body.state;
+      issue.updated_at = new Date().toISOString(); repo.updated_at = issue.updated_at;
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not update this issue. Reload and retry." });
+      return response(200, { issue });
+    }
+    const commentBody = typeof body.body === "string" ? body.body.trim().slice(0, 10000) : "";
+    if (!commentBody) return response(400, { error: "A comment cannot be empty." });
+    const comment: IssueComment = { id: crypto.randomUUID(), author_id: user.id, author_username: username, body: commentBody, created_at: new Date().toISOString() };
+    issue.comments.push(comment); issue.updated_at = comment.created_at; repo.updated_at = comment.created_at;
+    const saved = await writeRegistry(githubToken, registry, registrySha);
+    if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not save your comment. Reload and retry." });
+    return response(200, { comment, issue });
   }
 
   return response(400, { error: "Unsupported action." });
