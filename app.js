@@ -301,7 +301,6 @@ async function showRepository(name){
  $("#repo-page-visibility").textContent=repo.visibility==="private"?"Private":"Public";
  $("#repo-about-visibility").textContent=repo.visibility==="private"?"Private":"Public";
  $("#repo-about-description").textContent=repo.description||"No description provided.";
- $("#repo-page-branch").textContent=repo.default_branch||"main";
  $("#repo-about-branch").textContent=repo.default_branch||"main";
  $("#repo-about-created").textContent=formatRepoDate(repo.created_at);
  $("#repo-about-updated").textContent=formatRepoDate(repo.updated_at);
