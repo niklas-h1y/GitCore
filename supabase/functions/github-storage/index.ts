@@ -89,7 +89,7 @@ async function getRepositoryUsage(token: string, owner: RegistryUser, repo: Repo
   const prefix = owner.username + "/" + repo.name + "/";
   let bytes = 0;
   for (const branch of branches) {
-    const refResult = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/" + encodePath(branch.ref));
+    const refResult = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/" + encodeURIComponent(branch.ref));
     if (!refResult.ok || typeof refResult.data?.object?.sha !== "string") {
       return { ok: false, error: "Could not calculate repository storage usage." };
     }
