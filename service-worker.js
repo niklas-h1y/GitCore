@@ -1,4 +1,4 @@
-const CACHE_VERSION = "gitcore-pwa-v1";
+const CACHE_VERSION = "gitcore-pwa-v2";
 const APP_SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./pwa.js", "./manifest.webmanifest", "./icon.svg"];
 const scopeUrl = new URL(self.registration.scope);
 const localUrl = (path) => new URL(path, scopeUrl).href;
