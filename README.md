@@ -39,11 +39,11 @@ Repository metadata and visibility remain in Supabase. File content is designed 
 
 Before file operations can succeed, create a **private** GitHub repository named `Github-Storage` under `niklas-h1y`, then ensure the fine-grained token stored as Supabase secret `GITHUB_TOKEN` has access to that repository and `Contents: Read and write` plus `Metadata: Read-only`. Never expose that token in browser code.
 
-The first backend version limits each file write to 750 KiB and commits each file separately to the storage repository's `main` branch. All app repositories share that Git history; independent branch mapping, atomic multi-file commits, and the browser file UI are still pending. The earlier Supabase Storage bucket/schema is dormant and is not used by this backend.
+The first backend version limits each file to 750 KiB and commits each file separately to the storage repository's `main` branch. The repository page now has a directory browser, nested-folder navigation, text-file create/edit, multi-file upload, folder upload, and binary download. All app repositories share that Git history; independent branch mapping, atomic multi-file commits, rename/delete UI, and end-to-end verification are still pending. The earlier Supabase Storage bucket/schema is dormant and is not used by this backend.
 
 ## Current limitations
 
-This is not yet a complete GitHub API clone. The deployed file-storage backend is ready for provisioning, but the browser file browser/editor/upload UI, repository-scoped commit history, issues, pull requests, collaborators, build workers, and Pages publishing remain to be implemented.
+This is not yet a complete GitHub API clone. The file browser/editor/upload UI and deployed file-storage backend are implemented, but end-to-end file operations are blocked until the private `Github-Storage` repository exists and is accessible to the token. Repository-scoped commit history, rename/delete UI, issues, pull requests, collaborators, build workers, and Pages publishing remain to be implemented.
 
 ## Project structure
 
