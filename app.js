@@ -3,7 +3,7 @@ const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
-let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false;
+let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false,currentIssueState="open",currentIssue=null;
 const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-s2013";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function functionErrorMessage(error,fallback="Request failed."){
@@ -187,6 +187,42 @@ document.querySelectorAll("[data-dashboard-tab]").forEach(tab=>tab.addEventListe
 }));
 
 
+
+function showRepositoryTab(tab){
+ document.querySelectorAll("[data-repo-tab]").forEach(link=>link.classList.toggle("active",link.dataset.repoTab===tab));
+ $("#repo-code-view").classList.toggle("hidden",tab!=="code");
+ $("#repo-issues-view").classList.toggle("hidden",tab!=="issues");
+ $("#repo-pulls-placeholder").classList.toggle("hidden",tab!=="pull-requests");
+ if(tab==="issues"&&currentRepository)loadRepositoryIssues(currentRepository);
+}
+document.querySelectorAll("[data-repo-tab]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showRepositoryTab(link.dataset.repoTab);}));
+async function loadRepositoryIssues(repo){
+ if(!repo)return;
+ $("#repo-issues-list").innerHTML='<div class="repo-file-loading">Loading issues...</div>';
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_issues",repository_id:repo.id,state:currentIssueState}});
+ if(error||data?.error){$("#repo-issues-list").innerHTML='<div class="repo-file-error">'+escapeHtml(data?.error||error?.message||"Could not load issues.")+'</div>';return;}
+ $("#repo-issues-count").textContent=String(data.open_count||0);$("#issue-open-count").textContent=String(data.open_count||0);$("#issue-closed-count").textContent=String(data.closed_count||0);
+ $("#repo-issues-list").innerHTML=(data.issues||[]).map(issue=>'<button class="issue-list-row" data-issue-id="'+escapeHtml(issue.id)+'"><span class="issue-state-icon '+(issue.state==="closed"?"closed":"")+'">'+(issue.state==="closed"?"✓":"●")+'</span><span class="issue-row-main"><strong>'+escapeHtml(issue.title)+'</strong><small>#'+issue.number+' opened by '+escapeHtml(issue.author_username)+' · '+new Date(issue.created_at).toLocaleDateString()+(issue.labels||[]).map(label=>' <i class="issue-label">'+escapeHtml(label)+'</i>').join("")+'</small></span><span class="issue-comments-count">☰ '+(issue.comments||[]).length+'</span></button>').join("")||'<div class="issues-empty"><h3>No '+(currentIssueState==="all"?"":currentIssueState+" ")+'issues</h3><p>Issues help organize bugs, ideas, and work.</p><button class="primary-button" id="issue-empty-new">New issue</button></div>';
+ document.querySelectorAll("[data-issue-id]").forEach(button=>button.addEventListener("click",()=>openIssueDetail(repo,button.dataset.issueId)));
+ $("#issue-empty-new")?.addEventListener("click",()=>{if(!user){openModal("auth-modal");return;}openModal("issue-modal");});
+ document.querySelectorAll("[data-issue-state]").forEach(button=>button.classList.toggle("active",button.dataset.issueState===currentIssueState));
+ $("#repo-issue-detail").classList.add("hidden");
+}
+async function openIssueDetail(repo,id){
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_issues",repository_id:repo.id,state:"all"}});
+ if(error||data?.error){toast(data?.error||error?.message||"Could not load issue.");return;}
+ const issue=(data.issues||[]).find(item=>item.id===id);if(!issue)return;currentIssue=issue;
+ const canManage=!!user&&(user.id===issue.author_id||user.id===repo.owner_id);
+ $("#repo-issue-detail").innerHTML='<div class="issue-detail-top"><button class="repo-path-crumb" id="issue-back-list">← Back to issues</button><span class="issue-status-pill '+issue.state+'">'+(issue.state==="open"?"● Open":"✓ Closed")+'</span></div><h2>'+escapeHtml(issue.title)+' <span class="issue-number">#'+issue.number+'</span></h2><div class="issue-detail-grid"><article class="issue-comment-card"><div class="issue-comment-heading"><strong>'+escapeHtml(issue.author_username)+'</strong> opened this issue · '+new Date(issue.created_at).toLocaleString()+'</div><div class="issue-comment-body">'+escapeHtml(issue.body||"No description provided.")+'</div></article>'+(issue.comments||[]).map(comment=>'<article class="issue-comment-card"><div class="issue-comment-heading"><strong>'+escapeHtml(comment.author_username)+'</strong> commented · '+new Date(comment.created_at).toLocaleString()+'</div><div class="issue-comment-body">'+escapeHtml(comment.body)+'</div></article>').join("")+'</div><form id="issue-comment-form" class="issue-comment-form"><label class="form-label">Leave a comment<textarea id="issue-comment-body" rows="4" required maxlength="10000" placeholder="Add to the discussion..."></textarea></label><button class="primary-button" type="submit" '+(!user?'disabled title="Sign in to comment"':'')+'>Comment</button></form>'+(canManage?'<button class="secondary-button issue-close-button" id="issue-toggle-state">'+(issue.state==="open"?"Close issue":"Reopen issue")+'</button>':"");
+ $("#repo-issue-detail").classList.remove("hidden");$("#repo-issues-list").classList.add("hidden");
+ $("#issue-back-list").addEventListener("click",()=>{$("#repo-issue-detail").classList.add("hidden");$("#repo-issues-list").classList.remove("hidden");});
+ $("#issue-comment-form").addEventListener("submit",async e=>{e.preventDefault();const body=$("#issue-comment-body").value.trim();if(!body)return;const {data,error}=await db.functions.invoke("github-storage",{body:{action:"add_issue_comment",repository_id:repo.id,issue_id:issue.id,body}});if(error||data?.error){toast(data?.error||error?.message||"Could not post comment.");return;}await openIssueDetail(repo,id);});
+ $("#issue-toggle-state")?.addEventListener("click",async()=>{const {data,error}=await db.functions.invoke("github-storage",{body:{action:"update_issue",repository_id:repo.id,issue_id:issue.id,state:issue.state==="open"?"closed":"open"}});if(error||data?.error){toast(data?.error||error?.message||"Could not update issue.");return;}toast(data.issue.state==="closed"?"Issue closed.":"Issue reopened.");await loadRepositoryIssues(repo);});
+}
+$("#issue-new-button")?.addEventListener("click",()=>{if(!user){openModal("auth-modal");toast("Sign in to open an issue.");return;}$("#issue-form").reset();openModal("issue-modal");});
+document.querySelectorAll("[data-issue-state]").forEach(button=>button.addEventListener("click",()=>{currentIssueState=button.dataset.issueState;loadRepositoryIssues(currentRepository);}));
+$("#issue-form")?.addEventListener("submit",async e=>{e.preventDefault();if(!currentRepository||!user){openModal("auth-modal");return;}const button=$("#issue-submit");button.disabled=true;const payload={action:"create_issue",repository_id:currentRepository.id,title:$("#issue-title").value.trim(),body:$("#issue-body").value.trim(),labels:$("#issue-labels").value.split(",").map(v=>v.trim()).filter(Boolean)};const {data,error}=await db.functions.invoke("github-storage",{body:payload});button.disabled=false;if(error||data?.error){toast(data?.error||error?.message||"Could not create issue.");return;}closeModal("issue-modal");currentIssueState="open";showRepositoryTab("issues");toast("Issue #"+data.issue.number+" created.");});
+
 // Repository metadata page. File contents/commit browsing will be implemented separately.
 function formatRepoDate(value){return value?new Date(value).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";}
 async function showRepository(name){
@@ -228,7 +264,7 @@ async function showRepository(name){
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
  const canWrite=!!user&&user.id===repo.owner_id;
  ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
- currentRepository=repo;currentRepositoryPath="";await loadRepositoryFiles(repo,"");
+ currentRepository=repo;currentRepositoryPath="";showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
 }
 function routeFromHash(){
  if(!appReady)return;
