@@ -225,6 +225,8 @@ async function showRepository(name){
  const star=$("#repo-page-star");
  star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
+ const canWrite=!!user&&user.id===repo.owner_id;
+ ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
  currentRepository=repo;currentRepositoryPath="";await loadRepositoryFiles(repo,"");
 }
 function routeFromHash(){
@@ -308,9 +310,8 @@ on("#repo-file-form","submit",async e=>{
 function bytesToBase64(buffer){
  const bytes=new Uint8Array(buffer);let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary);
 }
-on("#repo-upload-files","click",()=>$("#repo-upload-input").click());
-on("#repo-upload-input","change",async e=>{
- const files=[...(e.target.files||[])];if(!files.length||!currentRepository)return;
+async function uploadSelectedFiles(input){
+ const files=[...(input.files||[])];if(!files.length||!currentRepository)return;
  let completed=0;
  for(const file of files){
   if(file.size>750*1024){toast(file.name+" exceeds the 750 KiB file limit.");continue;}
@@ -321,6 +322,10 @@ on("#repo-upload-input","change",async e=>{
   if(error||data?.error){toast(data?.error||error?.message||("Could not upload "+file.name));break;}
   completed++;
  }
- e.target.value="";
+ input.value="";
  if(completed){toast(completed+" file(s) uploaded and committed.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);}
-});
+}
+on("#repo-upload-files","click",()=>$("#repo-upload-input").click());
+on("#repo-upload-folder","click",()=>$("#repo-upload-folder-input").click());
+on("#repo-upload-input","change",e=>uploadSelectedFiles(e.target));
+on("#repo-upload-folder-input","change",e=>uploadSelectedFiles(e.target));
