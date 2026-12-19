@@ -1,80 +1,67 @@
 # Repository content architecture decisions
 
-Status: decisions for the file/build/Pages workstream. Repository storage foundation is implemented in the Supabase project.
+Status: GitHub-backed file storage backend deployed. The browser file UI and build/Pages workflows remain future steps.
 
-## 1. Source-of-truth model
+## 1. Source of truth
 
-The canonical content graph is:
+- Supabase Auth remains the identity provider.
+- Supabase Postgres stores profiles, repository metadata, visibility, stars, and authorization-relevant ownership.
+- One private GitHub repository, `niklas-h1y/Github-Storage`, stores all repository file bytes and Git trees.
+- The storage path for a user's repository is `<username>/<repository-name>/<relative-file-path>`.
+- Git does not store empty directories. A username/repository path appears automatically when the first file is committed; no placeholder folders are created for empty repositories.
+- The app's repository records remain in Supabase. Creating an empty app repository does not create any file or folder in GitHub storage.
 
-`repository -> branches -> immutable commits -> immutable tree snapshots -> path entries -> immutable blobs`
+## 2. Storage backend and API
 
-- A branch is a mutable named pointer to its current commit.
-- A commit records its repository, branch, parent commit, tree snapshot, message, author, and timestamp.
-- Each commit references a complete tree snapshot. Directories are implicit from slash-separated file paths; only files have tree-entry rows.
-- A tree entry maps one normalized repository-relative path to one blob.
-- A blob is content-addressed by SHA-256 within its repository. Repeated content in the same repository reuses the same blob metadata/object.
-- Old commits, trees, entries, and blob objects are not edited in place. New work creates a new tree and commit.
-- Full Git object format and clone/push protocol compatibility are explicitly out of scope for this implementation.
+The deployed Supabase Edge Function is `github-storage`:
 
-## 2. File storage
+- `list`: list files and directories at a repository-relative path.
+- `read`: read a file.
+- `write`: create or replace a file and create a GitHub commit.
+- `delete`: delete a file and create a GitHub commit.
 
-All file bytes, including small text files, use the private Supabase Storage bucket `repository-blobs`. Postgres stores metadata and references only.
+The function calls the GitHub REST Contents API. The GitHub fine-grained token is stored only as the Edge Function secret `GITHUB_TOKEN`; it is never sent to the browser or written into the app repository.
 
-Reason: one binary-safe path for text and binary files, predictable authorization, and no large byte payloads in Postgres rows. The object key is `<repository-uuid>/<sha256>`. The bucket is private; Storage RLS permits reads only when the repository is public or the caller owns it, and permits uploads only to the repository owner.
+Storage repository configuration is currently fixed to `niklas-h1y/Github-Storage` and its `main` branch. The app repository's default branch remains metadata until branch mapping is implemented.
 
-- Maximum individual file: 50 MiB.
-- Maximum files in one commit/upload batch: 100.
-- Maximum aggregate upload batch: 100 MiB.
-- Blob objects are immutable to clients: no update or delete Storage policy. A later garbage collector must remove only unreferenced objects through a controlled server-side process.
-- MIME type is metadata, not a trust signal. Rendered content must be escaped/sanitized and served with safe response headers.
-- SHA-256 is the content identity. The upload workflow must calculate/verify the digest before metadata is committed; the database currently validates digest format and object-key correspondence, not the bytes inside Storage.
+Initial API limits:
+- 750 KiB maximum file size per write.
+- 1,024 UTF-8 bytes maximum path length.
+- Maximum 20 path segments.
+- Relative paths only; reject absolute paths, empty segments, backslashes, control characters, `.`, and `..`.
+- Writes are sequential; each file write currently creates its own GitHub commit. Multi-file atomic commits and large/binary upload streaming are not implemented yet.
 
-## 3. Path normalization
+## 3. Authorization and privacy
 
-Paths are UTF-8 repository-relative paths using forward slashes.
+- The Edge Function validates a supplied Supabase access token against Supabase Auth.
+- Repository metadata is queried with the caller's JWT (or the anonymous publishable key for public reads), so Postgres RLS decides whether the repository row is visible.
+- Public repository files can be read by visitors because the repository row is visible under public-read RLS.
+- Private repository files are only readable when RLS exposes that repository row to its owner.
+- Writes and deletes require a valid signed-in Supabase user whose ID exactly matches the repository row's `owner_id`.
+- The function derives the owner's username from the Supabase profile row. It does not trust a client-supplied username, owner ID, storage path prefix, or GitHub repository name.
+- The storage GitHub repository must remain private. Never expose its token or give browser clients direct access.
+- There is no host-admin override in this first backend version; admin access must be added through a server-verified role, not a username supplied by the browser.
 
-Reject:
-- Absolute paths, leading/trailing slash, repeated separators, empty path segments.
-- `.` and `..` path segments, Windows drive prefixes, and backslashes.
-- NUL/control characters and paths longer than 1,024 UTF-8 bytes.
-- More than 20 path segments.
-- Duplicate paths in one change set.
+The Edge Function gateway has `verify_jwt=false` only because it supports anonymous reads of public repositories. It manually validates any supplied bearer token with Supabase Auth, and rejects unauthenticated writes.
 
-Directory names are derived from file paths. A later upload UI must normalize browser-provided relative paths before upload and show validation errors before transfer.
+## 4. Git history trade-offs
 
-## 4. Authorization contract
+All user repositories share the storage repository's `main` branch. Each Contents API file write makes a commit in that shared Git history. This is a practical first storage backend, but it is not equivalent to independent native Git repositories:
+- Commits from different app repositories share one GitHub history.
+- Multi-file changes are not atomic yet.
+- App-level branch names are not mapped to separate Git refs yet.
+- The UI must filter and present app-level history using repository-scoped metadata in a later phase.
 
-- Supabase Auth identifies the caller; never trust a client-supplied owner ID.
-- Every content query is scoped to its repository and protected by RLS.
-- Public repositories permit anonymous reads of metadata and blob objects. Private repositories permit reads only to their owner; there is no collaborator model yet.
-- Only the repository owner may create branches, blobs, trees, entries, and commits or advance branch heads.
-- Commit creation uses an invoker-rights Postgres RPC. It resolves the repository, checks ownership, locks the branch row, checks the expected current head, validates changes and uploaded-object existence, writes the new snapshot/commit, and advances the branch head in one transaction.
-- Branch head updates are checked against commits in the same repository. Cross-repository tree/blob references are blocked by composite foreign keys.
-- No service-role key or database password is shipped to the browser. Future build/deploy workers receive only scoped, short-lived capabilities.
+A future Git Data API implementation can batch multiple file changes into one tree/commit and improve app-level commit mapping.
 
-## 5. Build jobs and deployment artifacts
+## 5. Supabase Storage schema from the earlier design
 
-Planned data model (to be added with the build/Pages phases):
-- Build job: repository, immutable source commit, requested target/config, status (`queued`, `running`, `succeeded`, `failed`, `cancelled`), bounded logs, timestamps, and failure summary.
-- Build artifact: immutable artifact ID, source commit, build job, output manifest, byte size, and Storage location.
-- Deployment: repository, source commit, artifact ID, stable site URL, status, and timestamps.
-- Build artifacts are separate from source blobs. Keep the current published artifact plus up to 10 previous successful artifacts or 30 days of history, whichever limit is reached first. Failed-job logs are retained for 14 days. The active deployment remains available until replaced or unpublished.
-- Temporary build workspaces are ephemeral and deleted after each job. Temporary uploads and unreferenced blobs require a later scheduled cleanup process.
+The earlier `repository-blobs` bucket and repository blob/tree/commit metadata tables were created during the initial architecture phase, but this GitHub-backed implementation does not upload file contents to that bucket. No user file content has been migrated. Keep the existing schema for now; do not write new content to it. A later cleanup migration can remove unused Storage policies/tables after the new workflow is verified.
 
-## 6. Supported build targets and isolation
+## 6. Build jobs and deployment artifacts
 
-Initial supported targets:
-- Static HTML/CSS/JavaScript with no compilation step.
-- Vite-based static frontend builds, subject to the restricted dependency/install policy.
+Build jobs, build artifacts, and Pages deployments are not implemented by this backend yet. Future workers should fetch a repository snapshot through the authenticated backend and store build output separately from source files. Never execute arbitrary repository code in an Edge Function or with privileged backend credentials.
 
-Not supported initially:
-- Arbitrary shell/build commands, Dockerfiles, server-side Node runtimes, Next.js server rendering, Python/Java/.NET/Go/Rust/native compilation, package lifecycle scripts, native addons, privileged binaries, or workloads requiring unrestricted network access.
+## 7. Build isolation requirements
 
-Initial worker guardrails (to be enforced when the build worker is implemented):
-- Ephemeral isolated worker; 2 vCPU, 2 GiB RAM, 5 GiB temporary disk, and 5-minute wall-clock limit per job.
-- No database password, Supabase service-role/secret key, user session token, or deployment secret in the worker.
-- Read-only immutable source snapshot and a narrowly scoped write-only artifact destination.
-- Dependency downloads restricted to approved package registries; package lifecycle scripts disabled initially. No general outbound network access.
-- Build command and output directory are allowlisted/validated. Never run arbitrary repository-provided shell commands.
-
-These are initial product limits, not claims that a build runner is already deployed.
+Initial supported targets should remain limited to static HTML/CSS/JavaScript and a controlled Vite build. Do not execute arbitrary shell commands, Dockerfiles, native addons, server-side runtimes, or unrestricted network workloads. Build workers must be isolated, ephemeral, resource-limited, and must not receive the GitHub storage token or Supabase secret keys.
