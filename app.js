@@ -140,7 +140,7 @@ document.querySelectorAll(".profile-tab").forEach(tab=>tab.addEventListener("cli
  e.preventDefault();document.querySelectorAll(".profile-tab").forEach(t=>t.classList.toggle("active",t===tab));
  const isRepos=tab.dataset.tab==="repositories";$("#repositories-view").classList.toggle("hidden",!isRepos);$("#profile-placeholder").classList.toggle("hidden",isRepos);$("#placeholder-heading").textContent=tab.querySelector("span").textContent;
 }));
-on("#mobile-menu","click",()=>toast("Use the profile tabs to navigate."));
+on("#mobile-menu","click",()=>document.querySelector(".dashboard-sidebar")?.classList.toggle("sidebar-collapsed"));
 on("#global-search","keydown",e=>{if(e.key==="Enter"){const q=e.target.value.toLowerCase();$("#repo-search").value=q;renderRepositories();$("#repo-search").focus();}});
 on("#status-button","click",()=>toast("Profile status editing will be added later."));
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#global-search").focus();}if(e.key==="Escape")document.querySelectorAll(".modal-backdrop").forEach(m=>m.classList.add("hidden"));});
