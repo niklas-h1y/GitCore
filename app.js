@@ -86,7 +86,7 @@ async function loadPage(){
    profile=publicProfile||null;
    profileOwnerId=publicProfile?.id||null;
   }
-  renderProfile();await loadRepositories();
+  renderProfile();await loadRepositories();routeFromHash();
  }catch(error){toast(error.message||"Unable to load profile.");}
 }
 async function toggleStar(id){
