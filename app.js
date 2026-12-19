@@ -60,6 +60,8 @@ function renderRepositories(){
  let rows=repositories.filter(r=>(!query||r.name.toLowerCase().includes(query)||(r.description||"").toLowerCase().includes(query))&&(type==="all"||r.visibility===type)&&(language==="all"||r.language===language));
  rows.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="created"?new Date(b.created_at)-new Date(a.created_at):new Date(b.updated_at)-new Date(a.updated_at));
  $("#repo-count").textContent=repositories.length;
+ const atRepoLimit=repositories.length>=10;
+ const createButton=$("#new-repo");if(createButton){createButton.disabled=atRepoLimit;createButton.title=atRepoLimit?"10 repository maximum reached":"";}
  const repositoryOwner=profile?.username||fallbackUsername;
  $("#repository-list").innerHTML=rows.map(r=>'<article class="repository-item"><div><a class="repository-name" href="#repo/'+encodeURIComponent(repositoryOwner)+'/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><span class="visibility-badge">'+(r.visibility==="private"?"Private":"Public")+'</span>'+(r.description?'<p class="repository-description">'+escapeHtml(r.description)+'</p>':'')+'<div class="repository-meta">'+(r.language?'<span><i class="language-dot" style="background:'+languageColor(r.language)+'"></i>'+escapeHtml(r.language)+'</span>':'')+'<span>'+timeAgo(r.updated_at)+'</span></div></div><button class="repo-star-button" data-star="'+r.id+'">'+(starredIds.has(r.id)?"★ Starred":"☆ Star")+'</button></article>').join("");
  $("#empty-state").classList.toggle("hidden",rows.length!==0);
@@ -113,12 +115,13 @@ on("#auth-form","submit",async e=>{
  }catch(error){toast(error.message||"Authentication failed.");}
  finally{button.disabled=false;}
 });
-on("#new-repo","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to create a repository.");return;}$("#repo-owner").value=profile?.username||fallbackUsername;openModal("repo-modal");});
+on("#new-repo","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to create a repository.");return;}if(repositories.length>=10){toast("Repository limit reached: 10 repositories per account.");return;}$("#repo-owner").value=profile?.username||fallbackUsername;openModal("repo-modal");});
 on("#empty-new-repo","click",()=>$("#new-repo").click());
 on("#global-create","click",()=>$("#new-repo").click());
 on("#repo-form","submit",async e=>{
  e.preventDefault();if(!user){toast("Sign in first.");return;}
  const button=$("#create-repo-submit");button.disabled=true;
+ if(repositories.length>=10){button.disabled=false;toast("Repository limit reached: 10 repositories per account.");return;}
  const repoName=$("#repo-name").value.trim();
  if(!/^[A-Za-z0-9._-]{1,100}$/.test(repoName)||repoName==="."||repoName===".."){button.disabled=false;toast("Use only letters, numbers, dots, underscores, and hyphens in repository names.");return;}
  const payload={name:repoName,description:$("#repo-description").value.trim(),visibility:document.querySelector('input[name="visibility"]:checked').value};
