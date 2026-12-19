@@ -16,8 +16,6 @@ Turn repository pages into a usable source-code workflow: users can add files in
 - [x] Define initial path limits and traversal protection (1,024 UTF-8 bytes, 20 segments, relative paths only).
 - [x] Document the shared Git history trade-off and the future need for app-level commit mapping and atomic multi-file commits.
 - [x] Deploy the `github-storage` Edge Function with list/read/write/delete actions.
-- [ ] Create the private `Github-Storage` repository and grant the `GITHUB_TOKEN` access to it.
-- [ ] Exercise the deployed function with one public repository and one private repository after storage provisioning.
 
 ## Current implementation status (pending storage provisioning)
 
