@@ -103,6 +103,50 @@ async function writeRegistry(token: string, registry: Registry, sha: string | nu
   if (!result.ok) return { ok: false, conflict: result.status === 409 || result.status === 422 };
   return { ok: true, sha: result.data?.content?.sha || null };
 }
+function repoStatsPath(owner: RegistryUser, repo: Repo) {
+  return owner.username + "/" + repo.name + "/RepoStats.json";
+}
+function repoStatsDefaults(repo: Repo) {
+  return {
+    schema_version: 1, repository_id: repo.id, name: repo.name,
+    description: repo.description || "", visibility: repo.visibility,
+    default_branch: repo.default_branch || "main", language: repo.language || null,
+    created_at: repo.created_at, updated_at: repo.updated_at,
+    stars_count: (repo.stars || []).length, issues_count: (repo.issues || []).length,
+    pull_requests_count: (repo.pull_requests || []).length,
+  };
+}
+async function ensureRepoStats(token: string, owner: RegistryUser, repo: Repo) {
+  const path = repoStatsPath(owner, repo);
+  const url = "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(path);
+  const current = await githubRequest(token, url + "?ref=main");
+  if (current.status === 404) {
+    const stats = repoStatsDefaults(repo);
+    const created = await githubRequest(token, url, { method: "PUT", body: JSON.stringify({
+      message: "Add managed repository statistics", content: base64FromUtf8(JSON.stringify(stats, null, 2) + "\n"), branch: "main",
+    }) });
+    if (!created.ok) return { ok: false, error: "Could not create the managed RepoStats.json file for " + repo.name + "." };
+    return { ok: true, stats, changed: true };
+  }
+  if (!current.ok || typeof current.data?.content !== "string") return { ok: false, error: "Could not read RepoStats.json for " + repo.name + "." };
+  const raw = textFromBase64(current.data.content);
+  const stats = raw ? parseJson(raw) : null;
+  if (!stats || typeof stats !== "object" || Array.isArray(stats)) return { ok: false, error: "RepoStats.json is invalid for " + repo.name + "; refusing to overwrite it." };
+  const defaults = repoStatsDefaults(repo);
+  const merged = { ...defaults, ...stats, schema_version: 1, repository_id: repo.id, name: repo.name };
+  if (typeof merged.description !== "string") merged.description = repo.description || "";
+  const descriptionChanged = repo.description !== merged.description;
+  const normalized = JSON.stringify(merged, null, 2) + "\n";
+  const oldNormalized = JSON.stringify(stats, null, 2) + "\n";
+  if (normalized !== oldNormalized) {
+    const saved = await githubRequest(token, url, { method: "PUT", body: JSON.stringify({
+      message: "Refresh managed repository statistics", content: base64FromUtf8(normalized), sha: current.data.sha, branch: "main",
+    }) });
+    if (!saved.ok) return { ok: false, error: "Could not update RepoStats.json for " + repo.name + "." };
+  }
+  if (descriptionChanged) repo.description = merged.description.slice(0, 500);
+  return { ok: true, stats: merged, changed: descriptionChanged || normalized !== oldNormalized };
+}
 function publicProfile(id: string, entry: RegistryUser) {
   return { id, username: entry.username, ...entry.profile, created_at: entry.created_at, updated_at: entry.updated_at };
 }
@@ -202,6 +246,17 @@ Deno.serve(async (req: Request) => {
     const pair = findUserByUsername(registry, username);
     if (!pair) return response(404, { error: "Profile not found." });
     const [ownerId, owner] = pair;
+    let registryChanged = false;
+    for (const repo of owner.repositories) {
+      const managed = await ensureRepoStats(githubToken, owner, repo);
+      if (!managed.ok) return response(502, { error: managed.error || "Could not synchronize repository metadata." });
+      if (managed.changed) registryChanged = true;
+    }
+    if (registryChanged) {
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Repository metadata was synchronized, but the workspace registry could not be updated. Reload and retry." });
+      registrySha = saved.sha;
+    }
     const rows = owner.repositories.filter((repo) => userCanRead(repo, user)).map((repo) => ({
       ...repo, stars: undefined, stars_count: repo.stars.length, starred: !!user && repo.stars.includes(user.id),
     }));
@@ -224,9 +279,43 @@ Deno.serve(async (req: Request) => {
       visibility, default_branch: "main", language: null, created_at: now, updated_at: now, stars: [], issues: [], next_issue_number: 1,
     };
     owner.repositories.push(repo); owner.updated_at = now;
+    const stats = repoStatsDefaults(repo);
+    const statsPath = repoStatsPath(owner, repo);
+    const statsCreated = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(statsPath), {
+      method: "PUT", body: JSON.stringify({ message: "Add managed repository statistics", content: base64FromUtf8(JSON.stringify(stats, null, 2) + "\\n"), branch: "main" }),
+    });
+    if (!statsCreated.ok) { owner.repositories.pop(); return response(502, { error: "Could not create RepoStats.json for this repository. No repository was created." }); }
     const saved = await writeRegistry(githubToken, registry, registrySha);
-    if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: saved.conflict ? "Workspace changed at the same time. Reload and retry." : "Could not save repository metadata." });
+    if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: saved.conflict ? "Workspace changed at the same time. Reload and retry. RepoStats.json was created; reload before trying again." : "Could not save repository metadata. RepoStats.json was created; reload before trying again." });
     return response(200, { repository: { ...repo, stars: undefined, stars_count: 0, starred: false } });
+  }
+
+  if (action === "update_repository") {
+    if (!user) return response(401, { error: "Sign in to edit repository details." });
+    const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
+    const { ownerId, owner, repo } = (() => {
+      const pair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((item) => item.id === repositoryId));
+      return { ownerId: pair?.[0], owner: pair?.[1], repo: pair?.[1]?.repositories.find((item) => item.id === repositoryId) };
+    })();
+    if (!repo || !owner || ownerId !== user.id) return response(404, { error: "Repository not found or you do not have permission to edit it." });
+    const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) : repo.description;
+    const statsPath = repoStatsPath(owner, repo);
+    const statsUrl = "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(statsPath);
+    const current = await githubRequest(githubToken, statsUrl + "?ref=main");
+    if (!current.ok || typeof current.data?.sha !== "string" || typeof current.data?.content !== "string") return response(502, { error: "Could not load the managed RepoStats.json file." });
+    const raw = textFromBase64(current.data.content);
+    const stats = raw ? parseJson(raw) : null;
+    if (!stats || typeof stats !== "object" || Array.isArray(stats)) return response(502, { error: "RepoStats.json is invalid; refusing to overwrite it." });
+    const nextStats = { ...repoStatsDefaults(repo), ...stats, description, updated_at: new Date().toISOString() };
+    const savedStats = await githubRequest(githubToken, statsUrl, { method: "PUT", body: JSON.stringify({
+      message: "Update repository description", content: base64FromUtf8(JSON.stringify(nextStats, null, 2) + "\\n"),
+      sha: current.data.sha, branch: "main",
+    }) });
+    if (!savedStats.ok) return response(savedStats.status === 409 ? 409 : 502, { error: "Could not save RepoStats.json. Reload and retry." });
+    repo.description = description; repo.updated_at = nextStats.updated_at; owner.updated_at = repo.updated_at;
+    const savedRegistry = await writeRegistry(githubToken, registry, registrySha);
+    if (!savedRegistry.ok) return response(savedRegistry.conflict ? 409 : 502, { error: "RepoStats.json was updated, but the workspace registry did not save. Reload to synchronize repository details." });
+    return response(200, { repository: { ...repo, stars: undefined, stars_count: repo.stars.length, starred: false } });
   }
 
   if (action === "update_profile") {
@@ -384,12 +473,15 @@ Deno.serve(async (req: Request) => {
       if (result.status === 404) return response(200, { entries: [], branch: repo.default_branch });
       if (!result.ok) return response(result.status === 403 ? 429 : 502, { error: "GitHub could not list this directory." });
       if (!Array.isArray(result.data)) return response(400, { error: "The requested path is a file, not a directory." });
-      return response(200, { entries: result.data.map((entry: Record<string, unknown>) => ({
+      return response(200, { entries: result.data.filter((entry: Record<string, unknown>) =>
+        !(relativePath === "" && entry.name === "RepoStats.json")
+      ).map((entry: Record<string, unknown>) => ({
         name: entry.name, path: typeof entry.path === "string" ? entry.path.slice(prefix.length + 1) : "",
         type: entry.type, size: entry.size, sha: entry.sha,
       })), branch: repo.default_branch });
     }
     if (!relativePath) return response(400, { error: "A file path is required for this action." });
+    if (relativePath.toLowerCase() === "repostats.json") return response(403, { error: "RepoStats.json is a reserved system file and cannot be viewed or changed manually." });
 
     if (action === "read") {
       const result = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
