@@ -3,8 +3,8 @@ const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
-let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin";
-const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-h1y";
+let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false;
+const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-s2013";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function toast(message){const el=$("#toast");if(!el)return;el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),3200);}
 function initials(name){return (name||"N").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"N";}
@@ -78,6 +78,7 @@ async function loadRepositories(){
  populateLanguages();renderRepositories();renderDashboard();
 }
 async function loadPage(){
+ appReady=false;
  try{
   if(user){profile=await ensureProfile();profileOwnerId=user.id;}
   else {
@@ -86,8 +87,8 @@ async function loadPage(){
    profile=publicProfile||null;
    profileOwnerId=publicProfile?.id||null;
   }
-  renderProfile();await loadRepositories();routeFromHash();
- }catch(error){toast(error.message||"Unable to load profile.");}
+  renderProfile();await loadRepositories();appReady=true;routeFromHash();
+ }catch(error){appReady=true;toast(error.message||"Unable to load profile.");if(/^#repo\//.test(location.hash)){const message=$("#repo-page-description");if(message)message.textContent="Could not load your profile: "+(error.message||"Unknown error");}}
 }
 async function toggleStar(id){
  if(!user){openModal("auth-modal");toast("Sign in to star repositories.");return;}
@@ -144,7 +145,7 @@ on("#mobile-menu","click",()=>document.querySelector(".dashboard-sidebar")?.clas
 on("#global-search","keydown",e=>{if(e.key==="Enter"){const q=e.target.value.toLowerCase();$("#repo-search").value=q;renderRepositories();$("#repo-search").focus();}});
 on("#status-button","click",()=>toast("Profile status editing will be added later."));
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#global-search").focus();}if(e.key==="Escape")document.querySelectorAll(".modal-backdrop").forEach(m=>m.classList.add("hidden"));});
-db.auth.onAuthStateChange((_event,session)=>{const next=session?.user||null;if(next?.id!==user?.id){user=next;loadPage();}else updateAuthUI();});
+db.auth.onAuthStateChange((_event,session)=>{if(_event==="INITIAL_SESSION")return;const next=session?.user||null;if(next?.id!==user?.id){user=next;loadPage();}else updateAuthUI();});
 (async()=>{const {data}=await db.auth.getSession();user=data.session?.user||null;await loadPage();})();
 
 function renderDashboard(){
@@ -202,7 +203,7 @@ async function showRepository(name){
  if(!ownerId){$("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";return;}
  const {data:repo,error}=await db.from("repositories").select("id,owner_id,name,description,visibility,default_branch,created_at,updated_at").eq("owner_id",ownerId).eq("name",decoded).maybeSingle();
  if(error||!repo){
-  $("#repo-page-description").textContent="Repository not found or you do not have permission to view it.";
+  $("#repo-page-description").textContent=error?"Could not load repository: "+error.message:"Repository not found or you do not have permission to view it.";
   $("#repo-page-visibility").textContent="Unavailable";
   $("#repo-page-about-description").textContent="This repository could not be loaded.";
   return;
@@ -226,6 +227,7 @@ async function showRepository(name){
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
 }
 function routeFromHash(){
+ if(!appReady)return;
  const match=location.hash.match(/^#repo\/(.+)$/);
  if(match){showRepository(match[1]);return;}
  $("#repo-page")?.classList.add("hidden");
