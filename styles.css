@@ -297,3 +297,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pr-file-diff-item{border-bottom:1px solid #30363d}.pr-file-diff-item:last-child{border-bottom:0}
 .pr-patch{margin:0;padding:12px 14px;max-height:360px;overflow:auto;white-space:pre;tab-size:2;background:#090d12;color:#c9d1d9;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
 .pr-patch-unavailable{margin:0;padding:12px 14px;color:#8b949e;font-size:12px;background:#090d12}
+
+.visually-hidden-file-input{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.repo-file-picker{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer;user-select:none}
+.repo-file-picker:focus-visible{outline:2px solid #58a6ff;outline-offset:2px}
+.repo-file-picker.is-uploading{opacity:.55;pointer-events:none}
