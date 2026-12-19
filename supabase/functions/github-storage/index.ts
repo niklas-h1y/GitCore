@@ -46,10 +46,14 @@ function base64FromUtf8(value: string) {
   return btoa(binary);
 }
 
-function utf8FromBase64(value: string) {
-  const binary = atob(value.replace(/\n/g, ""));
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+function textFromBase64(value: string): string | null {
+  try {
+    const binary = atob(value.replace(/\n/g, ""));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
 }
 
 function parseJson(value: string) {
@@ -181,11 +185,13 @@ Deno.serve(async (req: Request) => {
     if (result.data.encoding !== "base64" || typeof result.data.content !== "string") {
       return response(413, { error: "This file is too large for the in-app editor. Download it from GitHub instead." });
     }
-    const content = utf8FromBase64(result.data.content);
+    const content = textFromBase64(result.data.content);
     return response(200, {
       name: result.data.name,
       path: relativePath,
-      content,
+      content: content,
+      binary: content === null,
+      content_base64: content === null ? result.data.content : null,
       size: result.data.size,
       sha: result.data.sha,
       download_url: result.data.download_url,
@@ -197,14 +203,31 @@ Deno.serve(async (req: Request) => {
     : (action === "write" ? "Update " : "Delete ") + relativePath;
 
   if (action === "write") {
-    if (typeof body.content !== "string") return response(400, { error: "File content must be text." });
-    if (utf8Size(body.content) > MAX_FILE_BYTES) return response(413, { error: "Files are limited to 750 KiB in this first editor release." });
+    let fileContentBase64 = "";
+    let byteSize = 0;
+    if (typeof body.content_base64 === "string") {
+      if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.content_base64)) {
+        return response(400, { error: "File content is not valid base64." });
+      }
+      try {
+        byteSize = atob(body.content_base64).length;
+      } catch {
+        return response(400, { error: "File content is not valid base64." });
+      }
+      fileContentBase64 = body.content_base64;
+    } else if (typeof body.content === "string") {
+      byteSize = utf8Size(body.content);
+      fileContentBase64 = base64FromUtf8(body.content);
+    } else {
+      return response(400, { error: "File content is required." });
+    }
+    if (byteSize > MAX_FILE_BYTES) return response(413, { error: "Files are limited to 750 KiB in this first release." });
     const current = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
     if (!current.ok && current.status !== 404) return response(502, { error: "Could not check the existing file before saving." });
     if (current.ok && current.data?.type !== "file") return response(409, { error: "A folder already exists at this path." });
     const payload: Record<string, unknown> = {
       message,
-      content: base64FromUtf8(body.content),
+      content: fileContentBase64,
       branch,
     };
     if (current.ok && typeof current.data?.sha === "string") payload.sha = current.data.sha;
