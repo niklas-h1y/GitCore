@@ -72,3 +72,6 @@
 
 .global-header .mobile-menu{display:grid;place-items:center;width:42px;height:42px;border:1px solid #484f58;border-radius:8px;background:#010409;color:#8b949e;font-size:21px}
 @media(max-width:700px){.global-header .mobile-menu{width:34px;height:34px;flex:0 0 34px}}
+
+.dashboard-sidebar.sidebar-collapsed{display:none}
+@media(max-width:650px){.dashboard-sidebar.sidebar-collapsed{display:flex}}
