@@ -203,9 +203,9 @@ async function loadRepositoryBranches(repo){
  if(error||data?.error){toast(data?.error||error?.message||"Could not load branches.");return;}
  const select=$("#repo-branch-select");select.innerHTML=(data.branches||[]).map(b=>'<option value="'+escapeHtml(b.name)+'">'+escapeHtml(b.name)+'</option>').join("");
  if(![...select.options].some(o=>o.value===currentRepositoryBranch))currentRepositoryBranch=repo.default_branch||"main";
- select.value=currentRepositoryBranch;$("#repo-page-branch").textContent=currentRepositoryBranch;
+ select.value=currentRepositoryBranch;
 }
-on("#repo-branch-select","change",e=>{currentRepositoryBranch=e.target.value;$("#repo-page-branch").textContent=currentRepositoryBranch;if(currentRepository)loadRepositoryFiles(currentRepository,"");});
+on("#repo-branch-select","change",e=>{currentRepositoryBranch=e.target.value;if(currentRepository)loadRepositoryFiles(currentRepository,"");});
 async function loadPullRequests(repo){
  $("#pr-list").classList.remove("hidden");$("#pr-detail").classList.add("hidden");
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_pull_requests",repository_id:repo.id}});
@@ -313,7 +313,7 @@ async function showRepository(name){
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
  const canWrite=!!user&&user.id===repo.owner_id;
  ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
- currentRepository=repo;currentRepositoryPath="";currentRepositoryBranch=repo.default_branch||"main";$("#repo-page-branch").textContent=currentRepositoryBranch;await loadRepositoryBranches(repo);showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
+ currentRepository=repo;currentRepositoryPath="";currentRepositoryBranch=repo.default_branch||"main";$("#repo-branch-select").value=currentRepositoryBranch;await loadRepositoryBranches(repo);showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
 }
 function routeFromHash(){
  if(!appReady)return;
