@@ -225,6 +225,7 @@ Deno.serve(async (req: Request) => {
     const current = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
     if (!current.ok && current.status !== 404) return response(502, { error: "Could not check the existing file before saving." });
     if (current.ok && current.data?.type !== "file") return response(409, { error: "A folder already exists at this path." });
+    if (current.ok && body.replace !== true) return response(409, { error: "A file already exists at this path. Open it to edit or choose a different filename." });
     const payload: Record<string, unknown> = {
       message,
       content: fileContentBase64,
