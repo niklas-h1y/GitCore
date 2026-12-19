@@ -4,6 +4,8 @@ const STORAGE_REPOSITORY = "niklas-h1y/Github-Storage";
 const REGISTRY_PATH = ".github-workspace/registry.json";
 const GITHUB_API = "https://api.github.com";
 const MAX_FILE_BYTES = 750 * 1024;
+const MAX_REPOSITORY_BYTES = 50 * 1024 * 1024;
+const MAX_REPOSITORIES_PER_USER = 10;
 const MAX_PATH_BYTES = 1024;
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -78,6 +80,35 @@ async function githubRequest(token: string, path: string, init: RequestInit = {}
   const result = await fetch(GITHUB_API + path, { ...init, headers });
   const raw = await result.text();
   return { ok: result.ok, status: result.status, data: raw ? parseJson(raw) : null };
+}
+
+// Counts repository file bytes across its default branch and all workspace branches.
+// RepoStats.json is managed metadata and is excluded from the user's storage quota.
+async function getRepositoryUsage(token: string, owner: RegistryUser, repo: Repo) {
+  const branches = [{ name: repo.default_branch || "main", ref: "main" }, ...(repo.branches || [])];
+  const prefix = owner.username + "/" + repo.name + "/";
+  let bytes = 0;
+  for (const branch of branches) {
+    const refResult = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/" + encodePath(branch.ref));
+    if (!refResult.ok || typeof refResult.data?.object?.sha !== "string") {
+      return { ok: false, error: "Could not calculate repository storage usage." };
+    }
+    const commitResult = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/commits/" + encodeURIComponent(refResult.data.object.sha));
+    const treeSha = commitResult.data?.tree?.sha;
+    if (!commitResult.ok || typeof treeSha !== "string") {
+      return { ok: false, error: "Could not calculate repository storage usage." };
+    }
+    const treeResult = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/trees/" + encodeURIComponent(treeSha) + "?recursive=1");
+    if (!treeResult.ok || treeResult.data?.truncated || !Array.isArray(treeResult.data?.tree)) {
+      return { ok: false, error: "Could not safely calculate repository storage usage. Try again later." };
+    }
+    for (const entry of treeResult.data.tree) {
+      if (entry.type !== "blob" || typeof entry.path !== "string" || !entry.path.startsWith(prefix)) continue;
+      if (entry.path.split("/").pop()?.toLowerCase() === "repostats.json") continue;
+      bytes += Number(entry.size) || 0;
+    }
+  }
+  return { ok: true, bytes };
 }
 async function readRegistry(token: string): Promise<{ registry: Registry; sha: string | null; error?: string }> {
   const result = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/contents/" + REGISTRY_PATH + "?ref=main");
@@ -268,6 +299,9 @@ Deno.serve(async (req: Request) => {
     if (!user) return response(401, { error: "Sign in to create a repository." });
     const owner = registry.users[user.id];
     if (!owner) return response(409, { error: "Your workspace profile is not initialized." });
+    if (owner.repositories.length >= MAX_REPOSITORIES_PER_USER) {
+      return response(403, { error: "Repository limit reached. Each account can create up to 10 repositories." });
+    }
     const name = body.name;
     if (!validRepoName(name)) return response(400, { error: "Repository name must use letters, numbers, dots, underscores, or hyphens." });
     if (owner.repositories.some((repo) => repo.name.toLowerCase() === name.toLowerCase())) return response(409, { error: "You already have a repository with that name." });
@@ -507,11 +541,19 @@ Deno.serve(async (req: Request) => {
       } else if (typeof body.content === "string") {
         byteSize = utf8Size(body.content); contentBase64 = base64FromUtf8(body.content);
       } else return response(400, { error: "File content is required." });
-      if (byteSize > MAX_FILE_BYTES) return response(413, { error: "Files are limited to 750 KiB." });
+      if (byteSize > MAX_FILE_BYTES) return response(413, { error: "Each individual file is limited to 750 KiB." });
       const current = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
       if (!current.ok && current.status !== 404) return response(502, { error: "Could not check the existing file before saving." });
       if (current.ok && current.data?.type !== "file") return response(409, { error: "A folder already exists at this path." });
       if (current.ok && body.replace !== true) return response(409, { error: "A file already exists at this path. Open it to edit or choose another filename." });
+      const usage = await getRepositoryUsage(githubToken, owner, repo);
+      if (!usage.ok) return response(503, { error: usage.error || "Could not verify repository storage usage." });
+      const currentSize = current.ok ? Number(current.data?.size) || 0 : 0;
+      const nextUsage = usage.bytes - currentSize + byteSize;
+      if (nextUsage > MAX_REPOSITORY_BYTES) {
+        const usedMb = (usage.bytes / (1024 * 1024)).toFixed(2);
+        return response(413, { error: "This repository has a 50 MB storage limit. Current usage is " + usedMb + " MB; delete files or reduce their size before uploading." });
+      }
       const payload: Record<string, unknown> = { message, content: contentBase64, branch: storageRef };
       if (current.ok && typeof current.data?.sha === "string") payload.sha = current.data.sha;
       const saved = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded, { method: "PUT", body: JSON.stringify(payload) });
