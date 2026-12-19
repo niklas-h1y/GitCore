@@ -1,6 +1,6 @@
 # Workspace metadata and repository storage architecture
 
-Status: GitHub-backed metadata registry and file backend deployed. Browser end-to-end verification remains outstanding.
+Status: GitCore metadata registry and file backend deployed. Browser end-to-end verification remains outstanding.
 
 ## 1. Source of truth
 
