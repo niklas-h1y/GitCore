@@ -33,9 +33,17 @@ Row Level Security is enabled on all three tables. Anonymous visitors can read p
 
 The browser uses only the Supabase project URL and publishable key. Never put a database password, Supabase secret/service-role key, or GitHub personal access token in frontend code or commit them to this repository.
 
+## Repository file storage
+
+Repository metadata and visibility remain in Supabase. File content is designed to live in one private GitHub repository named `Github-Storage`, under `<username>/<repository>/<path>`. Empty app repositories do not create folders; the first committed file creates the path. The Supabase Edge Function `github-storage` has been deployed with list/read/write/delete actions and reads the `GITHUB_TOKEN` secret server-side.
+
+Before file operations can succeed, create a **private** GitHub repository named `Github-Storage` under `niklas-h1y`, then ensure the fine-grained token stored as Supabase secret `GITHUB_TOKEN` has access to that repository and `Contents: Read and write` plus `Metadata: Read-only`. Never expose that token in browser code.
+
+The first backend version limits each file write to 750 KiB and commits each file separately to the storage repository's `main` branch. All app repositories share that Git history; independent branch mapping, atomic multi-file commits, and the browser file UI are still pending. The earlier Supabase Storage bucket/schema is dormant and is not used by this backend.
+
 ## Current limitations
 
-This is not yet a complete GitHub API clone. Repository records are stored in Supabase, but Git object storage, file browsing, commits, issues, pull requests, collaborators, and GitHub OAuth/API integration are not implemented yet. Navigation for those areas remains a placeholder.
+This is not yet a complete GitHub API clone. The deployed file-storage backend is ready for provisioning, but the browser file browser/editor/upload UI, repository-scoped commit history, issues, pull requests, collaborators, build workers, and Pages publishing remain to be implemented.
 
 ## Project structure
 
