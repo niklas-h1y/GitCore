@@ -126,6 +126,20 @@ on("#repo-form","submit",async e=>{
  if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not create repository."));return;}
  closeModal("repo-modal");$("#repo-form").reset();await loadRepositories();toast("Repository created as "+payload.visibility+".");
 });
+on("#repo-edit-details","click",()=>{if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Only the repository owner can edit repository details.");return;}$("#repo-edit-description").value=currentRepository.description||"";openModal("repo-details-modal");});
+on("#repo-details-form","submit",async e=>{
+ e.preventDefault();if(!currentRepository||!user)return;
+ const button=$("#repo-details-save");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"update_repository",repository_id:currentRepository.id,description:$("#repo-edit-description").value.trim()}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not update repository details."));return;}
+ currentRepository=data.repository;
+ const index=repositories.findIndex(repo=>repo.id===currentRepository.id);if(index>=0)repositories[index]={...repositories[index],...currentRepository};
+ $("#repo-page-description").textContent=currentRepository.description||"";
+ $("#repo-about-description").textContent=currentRepository.description||"No description provided.";
+ $("#repo-about-updated").textContent=formatRepoDate(currentRepository.updated_at);
+ closeModal("repo-details-modal");renderRepositories();renderDashboard();toast("Repository description updated.");
+});
 on("#edit-profile","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to edit your profile.");return;}openModal("profile-modal");});
 on("#profile-form","submit",async e=>{
  e.preventDefault();if(!user)return;
@@ -312,6 +326,7 @@ async function showRepository(name){
  star.onclick=async()=>{await toggleStar(repo.id);star.textContent=starredIds.has(repo.id)?"★ Starred":"☆ Star";};
  const canWrite=!!user&&user.id===repo.owner_id;
  ["#repo-add-file","#repo-upload-files","#repo-upload-folder"].forEach(selector=>$(selector)?.classList.toggle("hidden",!canWrite));
+ $("#repo-edit-details")?.classList.toggle("hidden",!canWrite);
  currentRepository=repo;currentRepositoryPath="";currentRepositoryBranch=repo.default_branch||"main";$("#repo-branch-select").value=currentRepositoryBranch;await loadRepositoryBranches(repo);showRepositoryTab("code");await loadRepositoryFiles(repo,"");await loadRepositoryIssues(repo);
 }
 function routeFromHash(){
