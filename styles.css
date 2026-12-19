@@ -239,3 +239,23 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .repo-about-line strong{color:#e6edf3}
 @media(max-width:800px){.repo-page{padding:20px 16px 40px}.repo-page-body{grid-template-columns:minmax(0,1fr)}.repo-page-about{order:-1}.repo-page-toolbar h1{font-size:21px}}
 @media(max-width:480px){.repo-page{padding:16px 12px 32px}.repo-page-toolbar{padding:18px 0 14px;flex-direction:column}.repo-page-tabs{gap:0}.repo-page-tabs a{padding:0 9px;font-size:12px}.repo-empty-files{padding:30px 14px}.repo-branch-toolbar{gap:6px}.repo-branch-toolbar button{padding:6px 8px}}
+
+
+/* Repository file browser and editor */
+.repo-file-browser{border:1px solid #30363d;border-radius:8px;overflow:hidden;background:#0d1117;margin-top:12px}
+.repo-path-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 15px;border-bottom:1px solid #30363d;background:#161b22;color:#8b949e;font-size:13px}
+.repo-path-crumb{border:0;background:transparent;color:#58a6ff;padding:0;font-weight:600}
+.repo-file-list{display:block}
+.repo-file-row{width:100%;min-height:49px;display:grid;grid-template-columns:28px minmax(0,1fr) 90px 20px;align-items:center;gap:8px;padding:8px 14px;border:0;border-bottom:1px solid #21262d;background:#0d1117;color:#e6edf3;text-align:left}
+.repo-file-row:last-child{border-bottom:0}
+.repo-file-row:hover{background:#161b22}
+.repo-file-icon{font-size:16px;text-align:center}
+.repo-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#58a6ff;font-weight:500}
+.repo-file-size{color:#8b949e;font-size:12px;text-align:right}
+.repo-file-chevron{color:#8b949e;font-size:20px;text-align:right}
+.repo-file-loading,.repo-file-error{padding:30px 18px;text-align:center;color:#8b949e}
+.repo-file-error{color:#f0883e}
+#repo-file-content{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;min-height:260px;resize:vertical;white-space:pre}
+#repo-file-path[readonly]{opacity:.75}
+#repo-upload-input{display:none}
+@media(max-width:480px){.repo-file-row{grid-template-columns:23px minmax(0,1fr) 65px 15px;padding:8px 9px}.repo-file-size{font-size:10px}.repo-path-bar{font-size:11px}}
