@@ -402,20 +402,30 @@ function bytesToBase64(buffer){
 }
 async function uploadSelectedFiles(input){
  const files=[...(input.files||[])];if(!files.length||!currentRepository)return;
- let completed=0;
- for(const file of files){
-  if(file.size>750*1024){toast(file.name+" exceeds the 750 KiB file limit.");continue;}
-  const relative=file.webkitRelativePath||file.name;
-  const path=(currentRepositoryPath?currentRepositoryPath+"/":"")+relative;
-  const content_base64=bytesToBase64(await file.arrayBuffer());
-  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative,replace:false,branch:currentRepositoryBranch}});
-  if(error||data?.error){toast(data?.error||error?.message||("Could not upload "+file.name));break;}
-  completed++;
+ let completed=0,failed=0;
+ const controls=["#repo-upload-files","#repo-upload-folder"].map(selector=>$(selector)).filter(Boolean);
+ controls.forEach(control=>{control.setAttribute("aria-disabled","true");control.classList.add("is-uploading");});
+ try{
+  for(const file of files){
+   const relative=file.webkitRelativePath||file.name;
+   if(file.size>750*1024){failed++;toast(file.name+" exceeds the 750 KiB file limit.");continue;}
+   try{
+    const path=(currentRepositoryPath?currentRepositoryPath+"/":"")+relative;
+    const content_base64=bytesToBase64(await file.arrayBuffer());
+    const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content_base64,message:"Upload "+relative,replace:false,branch:currentRepositoryBranch}});
+    if(error||data?.error){failed++;toast(data?.error||await functionErrorMessage(error,"Could not upload "+file.name));break;}
+    completed++;
+   }catch(fileError){failed++;toast(fileError?.message||("Could not read "+file.name));break;}
+  }
+ }finally{
+  input.value="";
+  controls.forEach(control=>{control.removeAttribute("aria-disabled");control.classList.remove("is-uploading");});
  }
- input.value="";
  if(completed){toast(completed+" file(s) uploaded and committed.");await loadRepositoryFiles(currentRepository,currentRepositoryPath);}
+ if(!completed&&!failed)toast("Choose at least one file to upload.");
 }
-on("#repo-upload-files","click",()=>$("#repo-upload-input").click());
-on("#repo-upload-folder","click",()=>$("#repo-upload-folder-input").click());
+on("#repo-upload-files","keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#repo-upload-input").click();}});
+on("#repo-upload-folder","keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#repo-upload-folder-input").click();}});
+
 on("#repo-upload-input","change",e=>uploadSelectedFiles(e.target));
 on("#repo-upload-folder-input","change",e=>uploadSelectedFiles(e.target));
