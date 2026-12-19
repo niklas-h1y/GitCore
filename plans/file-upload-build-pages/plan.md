@@ -19,6 +19,10 @@ Turn repository pages into a usable source-code workflow: users can add files in
 - [ ] Create the private `Github-Storage` repository and grant the `GITHUB_TOKEN` access to it.
 - [ ] Exercise the deployed function with one public repository and one private repository after storage provisioning.
 
+## Current implementation status (pending storage provisioning)
+
+The `github-storage` Edge Function is deployed (version 4). The repository page now contains the directory browser, folder navigation, create/edit text editor, multi-file upload, folder upload, binary upload, and binary download UI. The function enforces Supabase RLS visibility, owner-only writes, path traversal checks, and explicit overwrite confirmation. These items remain unchecked below until the private storage repository is provisioned and end-to-end tests pass.
+
 ## Phase 1 — Browse and create files
 
 - [ ] Replace the repository empty-state-only Code view with a branch-aware directory listing.
