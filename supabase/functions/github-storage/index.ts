@@ -665,8 +665,21 @@ Deno.serve(async (req: Request) => {
     if (!owner) return response(404, { error: "Workspace profile not found." });
     const username = typeof body.username === "string" ? body.username.trim() : owner.username;
     if (username.toLowerCase() !== owner.username_normalized) return response(409, { error: "Username changes are temporarily disabled because repository file paths use the username. A safe rename migration is required first." });
+    if (typeof body.avatar_png_base64 === "string" && body.avatar_png_base64.length) {
+      const encoded = body.avatar_png_base64;
+      if (encoded.length > 350000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return response(400, { error: "Profile PNG is invalid or too large." });
+      const path = owner.username + "/profile.png";
+      const current = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(path) + "?ref=main");
+      const payload: Record<string, unknown> = { message: "Update profile picture", content: encoded, branch: "main" };
+      if (current.ok && typeof current.data?.sha === "string") payload.sha = current.data.sha;
+      else if (current.status !== 404) return response(502, { error: "Could not check the existing profile picture." });
+      const savedAvatar = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(path), { method: "PUT", body: JSON.stringify(payload) });
+      if (!savedAvatar.ok) return response(502, { error: "Could not save profile.png in your private user folder." });
+      owner.profile.avatar_url = "data:image/png;base64," + encoded;
+    }
     const fields = ["display_name", "avatar_url", "bio", "location", "website"] as const;
-    for (const field of fields) if (typeof body[field] === "string") owner.profile[field] = body[field].trim().slice(0, field === "bio" ? 160 : field === "website" ? 200 : 500);
+    for (const field of fields) if (typeof body[field] === "string") if (field === "avatar_url" && typeof body.avatar_png_base64 === "string" && body.avatar_png_base64.length) continue;
+      owner.profile[field] = body[field].trim().slice(0, field === "bio" ? 160 : field === "website" ? 200 : field === "avatar_url" ? 350000 : 500);
     owner.updated_at = new Date().toISOString();
     const saved = await writeRegistry(githubToken, registry, registrySha);
     if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Workspace changed while saving. Reload and retry." });
