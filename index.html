@@ -33,12 +33,12 @@
  <div class="issues-toolbar"><div><h2>GitCore Pages</h2><p>Publish a static website from this repository and share it with anyone.</p></div></div>
  <div class="pages-settings-card">
   <div id="pages-status" class="pages-status">Checking publishing status…</div>
-  <div id="pages-controls" class="pages-controls">
+  <div id="pages-controls" class="pages-controls hidden">
    <label class="form-label">Source branch<select id="pages-branch"></select></label>
    <label class="form-label">Source folder<select id="pages-folder"><option value="">Repository root</option><option value="docs">/docs</option></select></label>
   </div>
   <p class="pages-help">The selected folder must contain <code>index.html</code>. All files in that folder are served publicly. Your source repository can remain private; publishing makes the website files public.</p>
-  <div class="pages-actions"><button class="primary-button" id="pages-publish">Publish site</button><button class="secondary-button hidden" id="pages-unpublish">Unpublish site</button></div>
+  <div class="pages-actions"><button class="primary-button hidden" id="pages-publish">Publish site</button><button class="secondary-button hidden" id="pages-unpublish">Unpublish site</button></div>
   <div id="pages-url-panel" class="pages-url-panel hidden"><div><strong>Published website</strong><a id="pages-url" href="#" target="_blank" rel="noopener noreferrer"></a></div><button class="secondary-button" id="pages-copy">Copy URL</button></div>
  </div>
 </section>
