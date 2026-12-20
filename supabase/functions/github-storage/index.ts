@@ -388,11 +388,57 @@ Deno.serve(async (req: Request) => {
     if (name === repo.default_branch) return { name: repo.default_branch, ref: "main" };
     return (repo.branches || []).find((item) => item.name === name) || null;
   };
-  if (["list_branches", "create_branch", "list_pull_requests", "create_pull_request", "merge_pull_request", "close_pull_request", "get_pull_request_diff"].includes(action)) {
+  if (["list_branches", "list_commits", "get_commit", "create_branch", "list_pull_requests", "create_pull_request", "merge_pull_request", "close_pull_request", "get_pull_request_diff"].includes(action)) {
     const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
     const { ownerId, owner, repo } = locateRepo(repositoryId);
     if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or you do not have permission to access it." });
     if (action === "list_branches") return response(200, { branches: [{ name: repo.default_branch, protected: true }, ...(repo.branches || []).map(({ name }) => ({ name, protected: false }))] });
+    if (action === "list_commits" || action === "get_commit") {
+      const branchName = typeof body.branch === "string" ? body.branch : repo.default_branch;
+      const branch = getBranch(repo, branchName);
+      if (!branch) return response(404, { error: "The selected branch does not exist." });
+      const prefix = owner!.username + "/" + repo.name + "/";
+      if (action === "list_commits") {
+        const query = "?sha=" + encodeURIComponent(branch.ref) + "&path=" + encodeURIComponent(prefix.slice(0, -1)) + "&per_page=30";
+        const result = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/commits" + query);
+        if (!result.ok || !Array.isArray(result.data)) return response(502, { error: "Could not load commit history from storage." });
+        const commits = result.data.map((item: any) => ({
+          sha: item.sha,
+          message: String(item.commit?.message || "").split("\n")[0].slice(0, 500),
+          author_name: item.commit?.author?.name || item.author?.login || "Unknown",
+          author_email: item.commit?.author?.email || "",
+          author_avatar: item.author?.avatar_url || "",
+          date: item.commit?.author?.date || item.commit?.committer?.date || null,
+          url: item.html_url || null,
+        }));
+        return response(200, { commits, branch: branchName, has_more: commits.length === 30 });
+      }
+      const sha = typeof body.sha === "string" ? body.sha.trim() : "";
+      if (!/^[a-f0-9]{7,40}$/i.test(sha)) return response(400, { error: "A valid commit SHA is required." });
+      const result = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/commits/" + encodeURIComponent(sha));
+      if (!result.ok || !result.data?.commit) return response(result.status === 404 ? 404 : 502, { error: "Could not load commit details." });
+      const files = (Array.isArray(result.data.files) ? result.data.files : []).filter((file: any) =>
+        typeof file.filename === "string" && file.filename.startsWith(prefix)
+      ).map((file: any) => ({
+        path: file.filename.slice(prefix.length),
+        status: file.status,
+        additions: Number(file.additions) || 0,
+        deletions: Number(file.deletions) || 0,
+        changes: Number(file.changes) || 0,
+        patch: typeof file.patch === "string" ? file.patch.slice(0, 12000) : null,
+      }));
+      return response(200, { commit: {
+        sha: result.data.sha,
+        message: result.data.commit.message || "",
+        author_name: result.data.commit.author?.name || result.data.author?.login || "Unknown",
+        author_email: result.data.commit.author?.email || "",
+        date: result.data.commit.author?.date || result.data.commit.committer?.date || null,
+        parents: (result.data.parents || []).map((parent: any) => parent.sha),
+        files,
+        additions: files.reduce((sum: number, file: any) => sum + file.additions, 0),
+        deletions: files.reduce((sum: number, file: any) => sum + file.deletions, 0),
+      } });
+    }
     if (action === "create_branch") {
       if (!user || user.id !== ownerId) return response(403, { error: "Only the repository owner can create branches." });
       const name = typeof body.name === "string" ? body.name.trim() : "";
