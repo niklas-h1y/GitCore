@@ -45,6 +45,7 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 - Branches and app-managed pull requests.
 - Issues, comments, and repository description editing.
 - GitCore Pages: publish a repository root or `/docs` folder containing `index.html` to `https://niklas-h1y.github.io/Gitcore-Pages/sites/<username>/<repository>/`; update by republishing and unpublish by removing only that site's files.
+- Repository Actions: owner-only workflow history and manual artifact-test dispatch through a controlled GitHub Actions workflow in private `Github-Storage`. The built-in artifact test packages repository files as a ZIP and uploads it as a 7-day artifact; it does not execute repository code. Artifacts are scoped to their GitCore repository when displayed in the Actions tab.
 - Repository limits: 10 repositories per account, 50 MB per repository, and 750 KiB per individual file. Pages publishing currently limits a site to 250 files and 20 MB.
 - PWA manifest, install flow, service worker, and GitCore brand icon.
 
