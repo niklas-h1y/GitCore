@@ -492,11 +492,39 @@ async function loadRepositoryFiles(repo,path=""){
  $("#repo-file-browser").classList.remove("hidden");$("#repo-empty-files").classList.add("hidden");
  $("#repo-file-list").innerHTML=entries.map(entry=>{
   const isDir=entry.type==="dir";
-  return '<button class="repo-file-row" '+(isDir?'data-dir="'+escapeHtml(entry.path)+'"':'data-file="'+escapeHtml(entry.path)+'"')+'><span class="repo-file-icon">'+(isDir?"📁":"▤")+'</span><span class="repo-file-name">'+escapeHtml(entry.name)+'</span><span class="repo-file-size">'+(isDir?"":formatFileSize(entry.size))+'</span><span class="repo-file-chevron">'+(isDir?"›":"")+'</span></button>';
+  const row='<button class="repo-file-row" '+(isDir?'data-dir="'+escapeHtml(entry.path)+'"':'data-file="'+escapeHtml(entry.path)+'"')+'><span class="repo-file-icon">'+(isDir?"📁":"▤")+'</span><span class="repo-file-name">'+escapeHtml(entry.name)+'</span><span class="repo-file-size">'+(isDir?"":formatFileSize(entry.size))+'</span><span class="repo-file-chevron">'+(isDir?"›":"")+'</span></button>';
+  return '<div class="repo-file-entry">'+row+(!isDir&&canEditCurrentRepository()?'<button type="button" class="repo-file-rename" data-rename-file="'+escapeHtml(entry.path)+'" aria-label="Rename '+escapeHtml(entry.name)+'" title="Rename file">Rename</button>':'')+'</div>';
  }).join("");
  document.querySelectorAll("[data-dir]").forEach(button=>button.addEventListener("click",()=>loadRepositoryFiles(repo,button.dataset.dir)));
  document.querySelectorAll("[data-file]").forEach(button=>button.addEventListener("click",()=>openRepositoryFile(repo,button.dataset.file)));
+ document.querySelectorAll("[data-rename-file]").forEach(button=>button.addEventListener("click",()=>openRenameRepositoryFile(button.dataset.renameFile)));
 }
+function openRenameRepositoryFile(path){
+ if(!canEditCurrentRepository()){toast("Only the repository owner can rename files.");return;}
+ renamingRepositoryFile=path;
+ const name=path.split("/").pop()||"";
+ $("#repo-rename-old-path").textContent=path;
+ $("#repo-rename-new-name").value=name;
+ $("#repo-rename-message").value="Rename "+name;
+ openModal("repo-rename-modal");
+ $("#repo-rename-new-name").focus();
+}
+on("#repo-rename-form","submit",async e=>{
+ e.preventDefault();
+ if(!canEditCurrentRepository()||!renamingRepositoryFile)return;
+ const name=$("#repo-rename-new-name").value.trim();
+ if(!name||name.includes("/")||name.includes("\\\\")){toast("Enter a valid filename without folder separators.");return;}
+ const parent=renamingRepositoryFile.includes("/")?renamingRepositoryFile.slice(0,renamingRepositoryFile.lastIndexOf("/"))+"/":"";
+ const newPath=parent+name;
+ const button=$("#repo-rename-save");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"rename",repository_id:currentRepository.id,path:renamingRepositoryFile,new_path:newPath,message:$("#repo-rename-message").value.trim()||"Rename "+name,branch:currentRepositoryBranch}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||error?.message||"Could not rename file.");return;}
+ const oldPath=renamingRepositoryFile;renamingRepositoryFile="";
+ closeModal("repo-rename-modal");
+ toast("File renamed successfully.");
+ await loadRepositoryFiles(currentRepository,currentRepositoryPath);
+});
 function canEditCurrentRepository(){return !!user&&!!currentRepository&&user.id===currentRepository.owner_id;}
 function downloadRepositoryFile(path,content,binary=false){
  const bytes=binary?Uint8Array.from(atob(content),c=>c.charCodeAt(0)):new TextEncoder().encode(content||"");
