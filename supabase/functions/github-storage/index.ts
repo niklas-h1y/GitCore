@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { blake3 } from "npm:@noble/hashes@1.8.0/blake3";
 
 const STORAGE_REPOSITORY = "niklas-h1y/Github-Storage";
+const PAGES_REPOSITORY = "niklas-h1y/Gitcore-Pages";
 const REGISTRY_PATH = ".github-workspace/registry.json";
 const GITHUB_API = "https://api.github.com";
 const MAX_FILE_BYTES = 750 * 1024;
@@ -19,7 +19,7 @@ type IssueComment = { id: string; author_id: string; author_username: string; bo
 type Issue = { id: string; number: number; title: string; body: string; state: "open" | "closed"; author_id: string; author_username: string; created_at: string; updated_at: string; labels: string[]; comments: IssueComment[] };
 type Repo = {
   issues?: Issue[]; next_issue_number?: number;
-  pages?: { enabled: boolean; branch: string; folder: "" | "docs"; updated_at: string; provider?: "cloudflare"; project_name?: string; deployment_id?: string | null; deployment_url?: string };
+  pages?: { enabled: boolean; branch: string; folder: "" | "docs"; updated_at: string; provider?: "github-pages"; site_path?: string; deployment_id?: string | null; deployment_url?: string };
   id: string; owner_id: string; name: string; description: string; visibility: "public" | "private";
   default_branch: string; language: string | null; created_at: string; updated_at: string; stars: string[]; branches?: { name: string; ref: string; created_at: string }[]; pull_requests?: any[]; next_pull_number?: number;
 };
@@ -200,13 +200,13 @@ function findUserByUsername(registry: Registry, username: string) {
 function userCanRead(repo: Repo, user: User | null) {
   return repo.visibility === "public" || (!!user && user.id === repo.owner_id);
 }
-function pagesProjectName(username: string, repoName: string) {
-  const value = (username + "-" + repoName).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
-  return "gitcore-" + value.slice(0, 38).replace(/-+$/g, "") + "-" + (hash >>> 0).toString(16).padStart(8, "0");
+function pagesSitePath(username: string, repoName: string) {
+  return "sites/" + username + "/" + repoName;
 }
-function pagesPublicUrl(projectName: string) { return "https://" + projectName + ".pages.dev/"; }
+function pagesPublicUrl(username: string, repoName: string) {
+  return "https://niklas-h1y.github.io/Gitcore-Pages/sites/" +
+    encodeURIComponent(username) + "/" + encodeURIComponent(repoName) + "/";
+}
 function pageMimeType(path: string) {
   const ext = path.split(".").pop()?.toLowerCase() || "";
   const types: Record<string, string> = {
@@ -221,7 +221,6 @@ function pageMimeType(path: string) {
   };
   return types[ext] || "application/octet-stream";
 }
-
 function bytesFromBase64(value: string) {
   const binary = atob(value.replace(/\\s/g, ""));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -231,56 +230,94 @@ function base64FromBytes(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
-async function cloudflareRequest(token: string, path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers || {});
-  headers.set("Authorization", "Bearer " + token);
-  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const res = await fetch("https://api.cloudflare.com/client/v4" + path, { ...init, headers });
-  const raw = await res.text();
-  const data = raw ? parseJson(raw) : null;
-  return { ok: res.ok && data?.success !== false, status: res.status, data };
-}
-function cloudflareError(result: { status: number; data: any }, fallback: string) {
-  const first = result.data?.errors?.[0]?.message;
-  return typeof first === "string" ? first : fallback + " (Cloudflare HTTP " + result.status + ").";
-}
-async function publishToCloudflare(token: string, accountId: string, projectName: string, files: { path: string; bytes: Uint8Array; contentType: string }[]) {
-  const base = "/accounts/" + encodeURIComponent(accountId) + "/pages/projects/" + encodeURIComponent(projectName);
-  let project = await cloudflareRequest(token, base);
-  if (!project.ok && project.status === 404) {
-    project = await cloudflareRequest(token, "/accounts/" + encodeURIComponent(accountId) + "/pages/projects", {
-      method: "POST", body: JSON.stringify({ name: projectName, production_branch: "main" }),
+async function publishToGitHubPages(token: string, username: string, repoName: string, files: { path: string; bytes: Uint8Array; contentType: string }[]) {
+  const sitePath = pagesSitePath(username, repoName);
+  const ref = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/ref/heads/main");
+  const parentSha = ref.data?.object?.sha;
+  if (!ref.ok || typeof parentSha !== "string") {
+    throw new Error(ref.status === 404
+      ? "Gitcore-Pages needs its main branch initialized. Check that the deployment workflow has been committed."
+      : "Could not read the Gitcore-Pages branch. Check the GitHub token permissions.");
+  }
+  const parent = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/commits/" + encodeURIComponent(parentSha));
+  const baseTree = parent.data?.tree?.sha;
+  if (!parent.ok || typeof baseTree !== "string") throw new Error("Could not read the current Gitcore-Pages tree.");
+  const tree = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/trees/" + encodeURIComponent(baseTree) + "?recursive=1");
+  if (!tree.ok || tree.data?.truncated || !Array.isArray(tree.data?.tree)) throw new Error("Could not safely inspect existing published sites in Gitcore-Pages.");
+
+  const sitePrefix = sitePath + "/";
+  const oldPaths = tree.data.tree.filter((entry: any) => entry.type === "blob" &&
+    typeof entry.path === "string" && entry.path.startsWith(sitePrefix)).map((entry: any) => entry.path as string);
+  const nextPaths = new Set(files.map((file) => sitePrefix + file.path));
+  const elements: Record<string, unknown>[] = oldPaths.filter((path: string) => !nextPaths.has(path))
+    .map((path: string) => ({ path, mode: "100644", type: "blob", sha: null }));
+
+  for (let offset = 0; offset < files.length; offset += 6) {
+    const batch = await Promise.all(files.slice(offset, offset + 6).map(async (file) => {
+      const blob = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/blobs", {
+        method: "POST",
+        body: JSON.stringify({ content: base64FromBytes(file.bytes), encoding: "base64" }),
+      });
+      if (!blob.ok || typeof blob.data?.sha !== "string") {
+        throw new Error(blob.status === 403
+          ? "GitHub denied writing to Gitcore-Pages. Add Contents: read and write permission for that repository to GITHUB_TOKEN."
+          : "GitHub could not upload a published website file: " + file.path);
+      }
+      return { path: sitePrefix + file.path, mode: "100644", type: "blob", sha: blob.data.sha };
+    }));
+    elements.push(...batch);
+  }
+
+  if (elements.length) {
+    const nextTree = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/trees", {
+      method: "POST", body: JSON.stringify({ base_tree: baseTree, tree: elements }),
     });
-  }
-  if (!project.ok) throw new Error(cloudflareError(project, "Could not create or access the Cloudflare Pages project"));
-  const tokenResult = await cloudflareRequest(token, base + "/upload-token");
-  const uploadToken = tokenResult.data?.result?.jwt;
-  if (!tokenResult.ok || typeof uploadToken !== "string") throw new Error(cloudflareError(tokenResult, "Could not obtain a Pages upload token"));
-  const manifest: Record<string, string> = {};
-  const uploads: { base64: boolean; key: string; metadata: { contentType: string }; value: string }[] = [];
-  for (const file of files) {
-    const encoded = base64FromBytes(file.bytes);
-    const extension = file.path.split(".").pop()?.toLowerCase() || "";
-    const key = Array.from(blake3(new TextEncoder().encode(encoded + extension)).slice(0, 16))
-      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    manifest["/" + file.path] = key;
-    uploads.push({ base64: true, key, metadata: { contentType: file.contentType }, value: encoded });
-  }
-  for (let offset = 0; offset < uploads.length; offset += 20) {
-    const uploaded = await fetch("https://api.cloudflare.com/client/v4/pages/assets/upload", {
-      method: "POST", headers: { Authorization: "Bearer " + uploadToken, "Content-Type": "application/json" },
-      body: JSON.stringify(uploads.slice(offset, offset + 20)),
+    if (!nextTree.ok || typeof nextTree.data?.sha !== "string") throw new Error("GitHub could not assemble the published site tree.");
+    const commit = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/commits", {
+      method: "POST",
+      body: JSON.stringify({ message: (files.length ? "Publish " : "Unpublish ") + username + "/" + repoName, tree: nextTree.data.sha, parents: [parentSha] }),
     });
-    const uploadData = await uploaded.json().catch(() => null);
-    if (!uploaded.ok || uploadData?.success !== true) throw new Error(uploadData?.errors?.[0]?.message || "Cloudflare rejected an asset upload (HTTP " + uploaded.status + ").");
+    if (!commit.ok || typeof commit.data?.sha !== "string") throw new Error("GitHub could not commit the published site.");
+    const updated = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/git/refs/heads/main", {
+      method: "PATCH", body: JSON.stringify({ sha: commit.data.sha, force: false }),
+    });
+    if (!updated.ok) throw new Error(updated.status === 403
+      ? "GitHub denied updating Gitcore-Pages. Check Contents: read and write permission."
+      : "Gitcore-Pages changed concurrently. Retry the publish operation.");
   }
-  const form = new FormData();
-  form.set("manifest", JSON.stringify(manifest));
-  form.set("branch", "main");
-  const deployment = await cloudflareRequest(token, base + "/deployments", { method: "POST", body: form });
-  if (!deployment.ok) throw new Error(cloudflareError(deployment, "Cloudflare could not deploy the website"));
-  const result = deployment.data?.result || {};
-  return { url: pagesPublicUrl(projectName), deployment_id: result.id || null };
+
+  const dispatched = await githubRequest(token, "/repos/" + PAGES_REPOSITORY + "/actions/workflows/deploy-pages.yml/dispatches", {
+    method: "POST", body: JSON.stringify({ ref: "main" }),
+  });
+  if (!dispatched.ok) {
+    throw new Error(dispatched.status === 403
+      ? "The files were copied, but GitHub could not start deployment. Add Actions: read and write permission for Gitcore-Pages and enable GitHub Actions."
+      : "The files were copied, but GitHub could not start the Pages deployment (HTTP " + dispatched.status + ").");
+  }
+  return { url: pagesPublicUrl(username, repoName), site_path: sitePath };
+}
+
+function isBlockedPublishPath(path: string) {
+  const lower = path.toLowerCase();
+  const parts = lower.split("/");
+  const base = parts[parts.length - 1] || "";
+  return parts.some((part) => part === ".git" || part === ".github" || part === "node_modules") ||
+    base === ".env" || base.startsWith(".env.") || base === ".npmrc" || base === ".pypirc" ||
+    base === "credentials" || base === "credentials.json" || base === "secrets.json" ||
+    base === "id_rsa" || base === "id_ed25519" || /\.(pem|key|p12|pfx)$/i.test(base);
+}
+function containsCredentialMaterial(bytes: Uint8Array) {
+  let value = "";
+  try { value = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return false; }
+  const patterns = [
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
+    /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/,
+    /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
+    /\bsb_secret_[A-Za-z0-9_]{20,}\b/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
+  ];
+  return patterns.some((pattern) => pattern.test(value));
 }
 async function collectPagesFiles(token: string, owner: RegistryUser, repo: Repo, storageRef: string, folder: "" | "docs") {
   const prefix = owner.username + "/" + repo.name + "/" + (folder ? folder + "/" : "");
@@ -292,8 +329,10 @@ async function collectPagesFiles(token: string, owner: RegistryUser, repo: Repo,
   if (!commit.ok || typeof treeSha !== "string") throw new Error("Could not read the selected source tree.");
   const tree = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/trees/" + encodeURIComponent(treeSha) + "?recursive=1");
   if (!tree.ok || tree.data?.truncated || !Array.isArray(tree.data?.tree)) throw new Error("Could not safely list the selected website files. Try a smaller source folder.");
-  const entries = tree.data.tree.filter((entry: any) => entry.type === "blob" && typeof entry.path === "string" &&
-    entry.path.startsWith(prefix) && entry.path.split("/").pop()?.toLowerCase() !== "repostats.json");
+  const entries = tree.data.tree.filter((entry: any) => entry.type === "blob" &&
+    (entry.mode === "100644" || entry.mode === "100755") &&
+    typeof entry.path === "string" && entry.path.startsWith(prefix) &&
+    entry.path.split("/").pop()?.toLowerCase() !== "repostats.json");
   if (entries.length > 250) throw new Error("This site has more than 250 files. Reduce the selected folder before publishing.");
   if (!entries.some((entry: any) => entry.path === prefix + "index.html")) throw new Error("GitCore Pages needs an index.html file in the selected source folder.");
   const totalBytes = entries.reduce((sum: number, entry: any) => sum + (Number(entry.size) || 0), 0);
@@ -302,11 +341,14 @@ async function collectPagesFiles(token: string, owner: RegistryUser, repo: Repo,
   for (let offset = 0; offset < entries.length; offset += 8) {
     const batch = await Promise.all(entries.slice(offset, offset + 8).map(async (entry: any) => {
       const relative = entry.path.slice(prefix.length);
-      if (!safePath(relative)) return null;
+      if (!safePath(relative) || isBlockedPublishPath(relative)) {
+        throw new Error("Publishing blocked a potentially sensitive or unsafe path: " + relative);
+      }
       const file = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(entry.path) + "?ref=" + encodeURIComponent(storageRef));
       if (!file.ok || typeof file.data?.content !== "string" || file.data?.encoding !== "base64") throw new Error("Could not download website file: " + relative);
       const bytes = bytesFromBase64(file.data.content);
       if (bytes.byteLength > 750 * 1024) throw new Error("Website file exceeds the 750 KiB per-file limit: " + relative);
+      if (containsCredentialMaterial(bytes)) throw new Error("Publishing blocked because a file appears to contain a private key or access token: " + relative);
       return { path: relative, bytes, contentType: pageMimeType(relative) };
     }));
     files.push(...batch.filter((item): item is { path: string; bytes: Uint8Array; contentType: string } => item !== null));
@@ -418,44 +460,46 @@ Deno.serve(async (req: Request) => {
     const repo = owner?.repositories.find((item) => item.id === repositoryId);
     if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or you do not have permission to access it." });
     const isOwner = !!user && user.id === ownerId;
+    const sitePath = pagesSitePath(owner!.username, repo.name);
     if (action === "get_pages_status") {
-      const enabled = !!repo.pages?.enabled && !!repo.pages?.project_name;
-      const projectName = repo.pages?.project_name || null;
+      const enabled = !!repo.pages?.enabled;
       return response(200, {
         enabled, branch: repo.pages?.branch || repo.default_branch, folder: repo.pages?.folder || "",
-        updated_at: repo.pages?.updated_at || null, url: enabled && projectName ? pagesPublicUrl(projectName) : null,
-        is_owner: isOwner, provider: repo.pages?.provider || null,
+        updated_at: repo.pages?.updated_at || null,
+        url: enabled ? pagesPublicUrl(owner!.username, repo.name) : null,
+        site_path: enabled ? sitePath : null, is_owner: isOwner, provider: repo.pages?.provider || null,
       });
     }
     if (!isOwner) return response(user ? 403 : 401, { error: "Only the repository owner can manage GitCore Pages. Sign in as the owner." });
-    const cfToken = Deno.env.get("CLOUDFLARE_API_TOKEN");
-    const accountId = Deno.env.get("CLOUDFLARE_ACCOUNT_ID");
-    if (!cfToken || !accountId) return response(503, { error: "GitCore Pages publishing is not configured yet. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to Supabase Edge Function Secrets." });
-    if (action === "unpublish_pages") {
-      const projectName = repo.pages?.project_name;
-      if (projectName) {
-        const deleted = await cloudflareRequest(cfToken, "/accounts/" + encodeURIComponent(accountId) + "/pages/projects/" + encodeURIComponent(projectName), { method: "DELETE" });
-        if (!deleted.ok && deleted.status !== 404) return response(502, { error: cloudflareError(deleted, "Could not remove the published Pages project") });
-      }
-      repo.pages = { enabled: false, branch: repo.pages?.branch || repo.default_branch, folder: repo.pages?.folder || "", updated_at: new Date().toISOString(), provider: "cloudflare", project_name: projectName };
-      const saved = await writeRegistry(githubToken, registry, registrySha);
-      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "The site was removed, but its publishing status could not be saved. Reload and retry." });
-      return response(200, { enabled: false, url: null });
+    if (action === "publish_pages" && repo.visibility !== "public") {
+      return response(403, { error: "Only public repositories can be published to GitCore Pages. Make the repository public first; private repository files cannot be published." });
     }
-    const branchName = typeof body.branch === "string" ? body.branch : repo.default_branch;
+    const branchName = typeof body.branch === "string" ? body.branch : (repo.pages?.branch || repo.default_branch);
     const branch = branchName === repo.default_branch ? { ref: "main" } : (repo.branches || []).find((item) => item.name === branchName);
-    if (!branch) return response(404, { error: "Choose an existing repository branch." });
-    const folder = body.folder === "docs" ? "docs" : "";
-    const projectName = repo.pages?.project_name || pagesProjectName(owner!.username, repo.name);
+    if (action === "publish_pages" && !branch) return response(404, { error: "Choose an existing repository branch." });
+    const folder = action === "publish_pages" && body.folder === "docs" ? "docs" : (repo.pages?.folder || "");
     try {
-      const files = await collectPagesFiles(githubToken, owner!, repo, branch.ref, folder);
-      const deployment = await publishToCloudflare(cfToken, accountId, projectName, files);
-      repo.pages = { enabled: true, branch: branchName, folder, updated_at: new Date().toISOString(),
-        provider: "cloudflare", project_name: projectName, deployment_id: deployment.deployment_id, deployment_url: deployment.url };
-      repo.updated_at = new Date().toISOString();
+      let files: { path: string; bytes: Uint8Array; contentType: string }[] = [];
+      if (action === "publish_pages") {
+        files = await collectPagesFiles(githubToken, owner!, repo, branch!.ref, folder);
+      }
+      const deployment = await publishToGitHubPages(githubToken, owner!.username, repo.name, files);
+      const now = new Date().toISOString();
+      repo.pages = {
+        enabled: action === "publish_pages", branch: action === "publish_pages" ? branchName : branchName,
+        folder, updated_at: now, provider: "github-pages", site_path: sitePath,
+      };
+      repo.updated_at = now;
       const saved = await writeRegistry(githubToken, registry, registrySha);
-      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "The website was deployed, but publishing status could not be saved. Reload the page to refresh its status." });
-      return response(200, { enabled: true, branch: branchName, folder, url: deployment.url, updated_at: repo.pages.updated_at, files: files.length });
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, {
+        error: "The files were " + (files.length ? "published" : "removed") + ", but workspace status could not be saved. Reload to verify.",
+      });
+      return response(200, {
+        enabled: action === "publish_pages", branch: branchName, folder,
+        url: action === "publish_pages" ? deployment.url : null,
+        site_path: sitePath, updated_at: now, files: files.length,
+        deployment: "queued",
+      });
     } catch (error) {
       console.error("GitCore Pages deployment failed", error);
       return response(502, { error: error instanceof Error ? error.message : "Could not publish this website." });
