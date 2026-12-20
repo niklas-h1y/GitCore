@@ -1012,7 +1012,7 @@ Deno.serve(async (req: Request) => {
     return response(200, { comment, issue });
   }
 
-  if (["list_actions_runs", "dispatch_artifact_test", "download_actions_artifact"].includes(action)) {
+  if (["list_actions_runs", "dispatch_artifact_test", "download_actions_artifact", "get_actions_run_details"].includes(action)) {
     const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
     const ownerPair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((repo) => repo.id === repositoryId));
     const ownerId = ownerPair?.[0]; const owner = ownerPair?.[1];
@@ -1020,6 +1020,19 @@ Deno.serve(async (req: Request) => {
     if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or inaccessible." });
     if (user?.id !== ownerId) return response(403, { error: "Only the repository owner can access Actions for this repository." });
     const workflowPath = "/repos/" + STORAGE_REPOSITORY + "/actions/workflows/gitcore-artifact-test.yml";
+    if (action === "get_actions_run_details") {
+      const runId = Number(body.run_id);
+      if (!Number.isSafeInteger(runId) || runId <= 0) return response(400, { error: "Invalid workflow run ID." });
+      const runInfo = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + runId);
+      if (!runInfo.ok || typeof runInfo.data?.display_title !== "string" || !runInfo.data.display_title.includes(owner.username + "/" + repo.name)) return response(404, { error: "Workflow run not found for this repository." });
+      const jobsResult = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + runId + "/jobs?per_page=50");
+      if (!jobsResult.ok) return response(502, { error: "Could not load workflow job details." });
+      const jobs = Array.isArray(jobsResult.data?.jobs) ? jobsResult.data.jobs.map((job: Record<string, unknown>) => ({
+        id: job.id, name: job.name, status: job.status, conclusion: job.conclusion, started_at: job.started_at, completed_at: job.completed_at,
+        steps: Array.isArray(job.steps) ? job.steps.map((step: Record<string, unknown>) => ({ name: step.name, status: step.status, conclusion: step.conclusion, number: step.number })) : [],
+      })) : [];
+      return response(200, { jobs });
+    }
     if (action === "download_actions_artifact") {
       const artifactId = Number(body.artifact_id);
       if (!Number.isSafeInteger(artifactId) || artifactId <= 0) return response(400, { error: "Invalid artifact ID." });
