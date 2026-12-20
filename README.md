@@ -32,7 +32,7 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 - Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
 - Creating repositories, updating profiles, starring, writing/deleting files, and publishing/unpublishing Pages require a valid owner session.
 - Published website files are public by design. The bridge is one-way: GitCore copies selected files to `Gitcore-Pages`; published sites receive no credentials or access to GitCore or `Github-Storage`. GitHub Pages project sites share the `niklas-h1y.github.io` origin, so path separation is not a browser security boundary.
-- Keep `Github-Storage` private. The GitHub token needs **Contents: Read and write** and **Metadata: Read-only** permissions. Never put the token in browser code or commit it.
+- Keep `Github-Storage` private. The fine-grained token needs access to `Github-Storage` and `Gitcore-Pages`: **Contents: Read and write** on both, **Metadata: Read-only**, and **Actions: Read and write** on `Gitcore-Pages` so the Edge Function can dispatch deployment. Never put the token in browser code or commit it.
 
 ## Current implementation
 
@@ -58,5 +58,5 @@ The storage backend is a shared Git repository, not one native Git repository pe
 - `styles.css` — responsive visual system
 - `app.js` — Supabase Auth client and UI workflows
 - `pwa.js` and `service-worker.js` — PWA installation and offline shell
-- `supabase/functions/github-storage/index.ts` — trusted storage API and Cloudflare one-way GitHub Pages publishing control plane
+- `supabase/functions/github-storage/index.ts` — trusted storage API and one-way GitHub Pages publishing control plane
 - `plans/` — implementation plans and architecture notes
