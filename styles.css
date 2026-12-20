@@ -324,3 +324,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pages-url-panel>div{display:grid;gap:6px;min-width:0}
 .pages-url-panel a{overflow-wrap:anywhere;color:var(--link-color,#58a6ff);font-size:13px}
 @media(max-width:600px){.pages-controls{grid-template-columns:1fr}.pages-url-panel{align-items:flex-start;flex-direction:column}}
+
+.repo-pages-toggle{display:flex;align-items:flex-start;gap:10px;padding:12px 0;margin:2px 0 8px;border-top:1px solid #30363d}.repo-pages-toggle input{width:16px;height:16px;flex:0 0 16px;margin-top:3px;accent-color:#238636}.repo-pages-toggle span{display:grid;gap:5px}.repo-pages-toggle small{color:#8b949e;font-size:12px;line-height:1.5}#repo-edit-pages-url{color:#8b949e;background:#161b22;cursor:text}
