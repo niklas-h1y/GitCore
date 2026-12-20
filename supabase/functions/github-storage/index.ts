@@ -248,6 +248,7 @@ async function servePublishedPage(req: Request, token: string) {
   }
   const safe = safePath(requested);
   if (!safe) return fail(400, "Invalid site path.");
+  if (safe.split("/").pop()?.toLowerCase() === "repostats.json") return fail(404, "Page file not found.");
   const loaded = await readRegistry(token);
   if (loaded.error) return fail(503, "Published site is temporarily unavailable.");
   const pair = findUserByUsername(loaded.registry, username);
