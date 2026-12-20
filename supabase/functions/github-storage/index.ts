@@ -994,7 +994,7 @@ Deno.serve(async (req: Request) => {
     return response(200, { comment, issue });
   }
 
-  if (action === "list_actions_runs" || action === "dispatch_artifact_test") {
+  if (["list_actions_runs", "dispatch_artifact_test", "download_actions_artifact"].includes(action)) {
     const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
     const ownerPair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((repo) => repo.id === repositoryId));
     const ownerId = ownerPair?.[0]; const owner = ownerPair?.[1];
@@ -1002,6 +1002,19 @@ Deno.serve(async (req: Request) => {
     if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or inaccessible." });
     if (user?.id !== ownerId) return response(403, { error: "Only the repository owner can access Actions for this repository." });
     const workflowPath = "/repos/" + STORAGE_REPOSITORY + "/actions/workflows/gitcore-artifact-test.yml";
+    if (action === "download_actions_artifact") {
+      const artifactId = Number(body.artifact_id);
+      if (!Number.isSafeInteger(artifactId) || artifactId <= 0) return response(400, { error: "Invalid artifact ID." });
+      const expectedName = "gitcore-" + owner.username + "-" + repo.name;
+      const artifactMeta = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/artifacts/" + artifactId);
+      if (!artifactMeta.ok || artifactMeta.data?.name !== expectedName) return response(404, { error: "Artifact not found for this repository." });
+      if (artifactMeta.data?.expired) return response(410, { error: "This artifact has expired." });
+      const download = await fetch(GITHUB_API + "/repos/" + STORAGE_REPOSITORY + "/actions/artifacts/" + artifactId + "/zip", { headers: githubHeaders(githubToken) });
+      if (!download.ok) return response(download.status === 404 ? 404 : 502, { error: "GitHub could not download this artifact." });
+      const bytes = await download.arrayBuffer();
+      if (bytes.byteLength > 50 * 1024 * 1024) return response(413, { error: "Artifact exceeds the 50 MB in-app download limit." });
+      return new Response(bytes, { status: 200, headers: { ...corsHeaders, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="' + expectedName + '-artifact.zip"', "Cache-Control": "private, no-store", "Content-Length": String(bytes.byteLength) } });
+    }
     if (action === "dispatch_artifact_test") {
       const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name } }) });
       if (!dispatched.ok) return response(dispatched.status === 404 ? 503 : 502, { error: "Could not dispatch the artifact test workflow. Check Actions permissions and workflow availability." });
@@ -1015,7 +1028,7 @@ Deno.serve(async (req: Request) => {
       const items = artifacts.ok && Array.isArray(artifacts.data?.artifacts) ? artifacts.data.artifacts : [];
       const owned = items.filter((item: Record<string, unknown>) => item.name === "gitcore-" + owner.username + "-" + repo.name);
       if (!owned.length) return null;
-      return { id: run.id, name: run.name, run_number: run.run_number, status: run.status, conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
+      return { id: run.id, name: run.name, display_title: run.display_title, run_number: run.run_number, status: run.status, conclusion: run.conclusion, event: run.event, head_branch: run.head_branch, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
     }));
     return response(200, { runs: enriched.filter(Boolean).slice(0, 10) });
   }
