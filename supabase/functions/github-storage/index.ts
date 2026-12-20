@@ -26,7 +26,7 @@ type Repo = {
 type RegistryUser = {
   username: string; username_normalized: string;
   profile: { display_name: string; avatar_url: string; bio: string; location: string; website: string };
-  created_at: string; updated_at: string; repositories: Repo[]; stars: string[];
+  created_at: string; updated_at: string; repositories: Repo[]; stars: string[]; achievements?: Record<string, string>;
 };
 type Registry = { schema_version: number; users: Record<string, RegistryUser> };
 
@@ -181,7 +181,7 @@ async function ensureRepoStats(token: string, owner: RegistryUser, repo: Repo) {
   return { ok: true, stats: merged, changed: descriptionChanged || normalized !== oldNormalized };
 }
 function publicProfile(id: string, entry: RegistryUser) {
-  return { id, username: entry.username, ...entry.profile, created_at: entry.created_at, updated_at: entry.updated_at };
+  return { id, username: entry.username, ...entry.profile, created_at: entry.created_at, updated_at: entry.updated_at, achievements: entry.achievements || {} };
 }
 function makeProfile(username: string, metadata: Record<string, unknown> = {}) {
   return {
@@ -521,7 +521,24 @@ Deno.serve(async (req: Request) => {
     }
     if (!pair && typeof body.username === "string") pair = findUserByUsername(registry, body.username);
     if (!pair) return response(404, { error: "Profile not found." });
-    return response(200, { profile: publicProfile(pair[0], pair[1]), is_owner: !!user && user.id === pair[0] });
+    const [profileId, profileOwner] = pair;
+    const achievementUpdates: Record<string, string> = { ...(profileOwner.achievements || {}) };
+    if (profileOwner.repositories.length && !achievementUpdates.first_repo) achievementUpdates.first_repo = profileOwner.repositories[0].created_at || new Date().toISOString();
+    for (const candidate of profileOwner.repositories.filter((item) => item.pages?.enabled)) {
+      const published = await githubRequest(githubToken, "/repos/niklas-h1y/Gitcore-Pages/contents/" + encodePath(pagesSitePath(profileOwner.username, candidate.name) + "/index.html"));
+      if (published.ok) {
+        const stamp = candidate.pages?.updated_at || new Date().toISOString();
+        if (!achievementUpdates.pages_live) achievementUpdates.pages_live = stamp;
+        if (!achievementUpdates.clean_scan) achievementUpdates.clean_scan = stamp;
+      }
+    }
+    const achievementsChanged = JSON.stringify(achievementUpdates) !== JSON.stringify(profileOwner.achievements || {});
+    if (achievementsChanged) {
+      profileOwner.achievements = achievementUpdates;
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(409, { error: "Could not save achievement progress. Please reload and retry." });
+    }
+    return response(200, { profile: publicProfile(profileId, profileOwner), is_owner: !!user && user.id === profileId });
   }
 
   if (action === "list_repositories") {
@@ -619,7 +636,7 @@ Deno.serve(async (req: Request) => {
       description: typeof body.description === "string" ? body.description.trim().slice(0, 500) : "",
       visibility, default_branch: "main", language: null, created_at: now, updated_at: now, stars: [], issues: [], next_issue_number: 1,
     };
-    owner.repositories.push(repo); owner.updated_at = now;
+    owner.repositories.push(repo); owner.updated_at = now; owner.achievements = { ...(owner.achievements || {}), first_repo: owner.achievements?.first_repo || now };
     const stats = repoStatsDefaults(repo);
     const statsPath = repoStatsPath(owner, repo);
     const statsCreated = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(statsPath), {
@@ -1054,6 +1071,11 @@ Deno.serve(async (req: Request) => {
         head_sha: runInfo.data.head_sha, created_at: runInfo.data.created_at, run_started_at: runInfo.data.run_started_at,
         updated_at: runInfo.data.updated_at, actor: { login: runInfo.data.actor?.login }, workflow_name: runInfo.data.name,
       };
+      if (run.status === "completed" && run.conclusion === "success" && user && ownerId === user.id) {
+        owner.achievements = { ...(owner.achievements || {}), action_hero: owner.achievements?.action_hero || new Date().toISOString() };
+        const saved = await writeRegistry(githubToken, registry, registrySha);
+        if (!saved.ok) console.warn("Could not persist Automator achievement");
+      }
       return response(200, { run, jobs, artifacts });
     }
     if (action === "download_actions_artifact") {
