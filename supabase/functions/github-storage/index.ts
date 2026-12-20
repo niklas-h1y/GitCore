@@ -1035,7 +1035,7 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "dispatch_artifact_test") {
       const workflowFile = typeof body.workflow_file === "string" ? body.workflow_file.trim() : "";
-      if (!/^[A-Za-z0-9._-]{1,80}\\.ya?ml$/i.test(workflowFile)) return response(400, { error: "Choose a YAML workflow from the .workflow folder." });
+      if (!/^[A-Za-z0-9._-]{1,80}\.ya?ml$/i.test(workflowFile)) return response(400, { error: "Choose a YAML workflow from the .workflow folder." });
       const workflowConfig = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow/" + workflowFile) + "?ref=main");
       if (!workflowConfig.ok || workflowConfig.data?.type !== "file") return response(404, { error: "Workflow file not found." });
       const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name, workflow_file: workflowFile } }) });
@@ -1049,12 +1049,13 @@ Deno.serve(async (req: Request) => {
       const artifacts = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + Number(run.id) + "/artifacts?per_page=20");
       const items = artifacts.ok && Array.isArray(artifacts.data?.artifacts) ? artifacts.data.artifacts : [];
       const owned = items.filter((item: Record<string, unknown>) => item.name === "gitcore-" + owner.username + "-" + repo.name);
-      if (!owned.length) return null;
+      const belongsToRepository = typeof run.display_title === "string" && run.display_title.includes(owner.username + "/" + repo.name);
+      if (!owned.length && !belongsToRepository) return null;
       return { id: run.id, name: run.name, display_title: run.display_title, run_number: run.run_number, status: run.status, conclusion: run.conclusion, event: run.event, head_branch: run.head_branch, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
     }));
     const workflowFolder = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow") + "?ref=main");
     const workflows = workflowFolder.ok && Array.isArray(workflowFolder.data)
-      ? workflowFolder.data.filter((entry: Record<string, unknown>) => entry.type === "file" && typeof entry.name === "string" && /\\.ya?ml$/i.test(entry.name)).map((entry: Record<string, unknown>) => ({ name: entry.name, path: ".workflow/" + entry.name, size: entry.size }))
+      ? workflowFolder.data.filter((entry: Record<string, unknown>) => entry.type === "file" && typeof entry.name === "string" && /\.ya?ml$/i.test(entry.name)).map((entry: Record<string, unknown>) => ({ name: entry.name, path: ".workflow/" + entry.name, size: entry.size }))
       : [];
     return response(200, { workflow_folder_exists: workflowFolder.ok && Array.isArray(workflowFolder.data), workflows, runs: enriched.filter(Boolean).slice(0, 10) });
   }
