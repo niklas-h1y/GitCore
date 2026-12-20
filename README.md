@@ -63,3 +63,8 @@ The storage backend is a shared Git repository, not one native Git repository pe
 - `pwa.js` and `service-worker.js` — PWA installation and offline shell
 - `supabase/functions/github-storage/index.ts` — trusted storage API and one-way GitHub Pages publishing control plane
 - `plans/` — implementation plans and architecture notes
+
+
+### Repository Actions and artifacts
+
+The repository Actions tab shows artifact-test workflow runs, supports searching and filtering by status, and downloads ZIP artifacts directly through the authenticated `github-storage` Edge Function. Artifact downloads are checked against the selected repository's expected artifact name, are limited to 50 MB, and do not expose the private GitHub token to the browser. The built-in artifact test packages repository files without executing repository code.
