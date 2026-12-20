@@ -929,9 +929,27 @@ Deno.serve(async (req: Request) => {
       const saved = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded, { method: "PUT", body: JSON.stringify(payload) });
       if (!saved.ok) return response(saved.status === 409 ? 409 : 502, { error: "GitHub could not save the file. Check token permissions and retry." });
       repo.updated_at = new Date().toISOString();
+      let workflowStatsWarning: string | null = null;
+      if (relativePath === ".workflow/.keep" && storageRef === "main") {
+        const statsPath = repoStatsPath(owner, repo);
+        const statsUrl = "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(statsPath);
+        const statsFile = await githubRequest(githubToken, statsUrl + "?ref=main");
+        if (statsFile.ok && typeof statsFile.data?.content === "string" && typeof statsFile.data?.sha === "string") {
+          const existingStats = parseJson(textFromBase64(statsFile.data.content));
+          if (existingStats && typeof existingStats === "object" && !Array.isArray(existingStats)) {
+            const updatedStats = { ...existingStats, workflows: { enabled: true, enabled_at: new Date().toISOString() } };
+            const statsSaved = await githubRequest(githubToken, statsUrl, { method: "PUT", body: JSON.stringify({
+              message: "Record repository workflow folder activation",
+              content: base64FromUtf8(JSON.stringify(updatedStats, null, 2) + "\\n"),
+              sha: statsFile.data.sha, branch: "main",
+            }) });
+            if (!statsSaved.ok) workflowStatsWarning = "Workflow folder was created, but RepoStats.json could not be updated.";
+          } else workflowStatsWarning = "Workflow folder was created, but RepoStats.json contains invalid JSON.";
+        } else workflowStatsWarning = "Workflow folder was created, but RepoStats.json could not be read.";
+      }
       const metadataSave = await writeRegistry(githubToken, registry, registrySha);
       if (!metadataSave.ok) return response(200, { path: relativePath, commit_sha: saved.data?.commit?.sha || null, metadata_warning: "File saved, but repository activity metadata could not be updated." });
-      return response(200, { path: relativePath, sha: saved.data?.content?.sha || null, commit_sha: saved.data?.commit?.sha || null, message: "File committed successfully." });
+      return response(200, { path: relativePath, sha: saved.data?.content?.sha || null, commit_sha: saved.data?.commit?.sha || null, message: "File committed successfully.", ...(workflowStatsWarning ? { metadata_warning: workflowStatsWarning } : {}) });
     }
     const current = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encoded + ref);
     if (!current.ok) return response(current.status === 404 ? 404 : 502, { error: current.status === 404 ? "File not found." : "Could not load file metadata for deletion." });
