@@ -400,6 +400,34 @@ async function collectPagesFiles(token: string, owner: RegistryUser, repo: Repo,
   return files;
 }
 
+
+async function rateLimitKey(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function consumeRateLimit(supabaseUrl: string, apiKey: string, bearer: string | null, rawKey: string, limit: number, windowSeconds: number) {
+  const bucketKey = await rateLimitKey("gitcore-rate-limit-v1:" + rawKey);
+  const result = await fetch(supabaseUrl + "/rest/v1/rpc/consume_github_storage_rate_limit", {
+    method: "POST",
+    headers: {
+      apikey: apiKey,
+      Authorization: bearer ? "Bearer " + bearer : "Bearer " + apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_bucket_key: bucketKey, p_limit: limit, p_window_seconds: windowSeconds }),
+  });
+  if (!result.ok) throw new Error("Rate-limit service unavailable (" + result.status + ").");
+  const data = await result.json();
+  if (typeof data?.allowed !== "boolean") throw new Error("Rate-limit service returned an invalid response.");
+  return data as { allowed: boolean; remaining: number; retry_after: number };
+}
+function rateLimitedResponse(retryAfter: number, scope: string) {
+  return new Response(JSON.stringify({ error: "Rate limit exceeded. Please wait before trying again.", scope, retry_after: retryAfter }), {
+    status: 429,
+    headers: { ...corsHeaders, "Retry-After": String(Math.max(1, retryAfter)), "Cache-Control": "no-store" },
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const githubToken = Deno.env.get("GITHUB_TOKEN");
@@ -425,6 +453,29 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || typeof body.action !== "string") return response(400, { error: "Invalid JSON request." });
   const action = body.action;
+
+  // Distributed limits are stored in Postgres so concurrent Edge Function instances share counters.
+  const forwarded = req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown-client";
+  try {
+    const ipLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "ip:" + forwarded, 120, 60);
+    if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retry_after, "client");
+    if (user?.id) {
+      const accountLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "user:" + user.id, 120, 60);
+      if (!accountLimit.allowed) return rateLimitedResponse(accountLimit.retry_after, "account");
+      const writeActions = new Set(["create_repository", "update_profile", "toggle_star", "write", "delete", "rename", "create_issue", "update_issue", "add_issue_comment", "create_branch", "create_pull_request", "merge_pull_request", "close_pull_request", "publish_pages", "unpublish_pages"]);
+      if (writeActions.has(action)) {
+        const writeLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "write:" + user.id, 30, 60);
+        if (!writeLimit.allowed) return rateLimitedResponse(writeLimit.retry_after, "write");
+      }
+      if (action === "publish_pages" || action === "unpublish_pages") {
+        const publishLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "publish:" + user.id, 5, 3600);
+        if (!publishLimit.allowed) return rateLimitedResponse(publishLimit.retry_after, "publishing");
+      }
+    }
+  } catch (error) {
+    console.error("Rate limiting failed closed", error);
+    return response(503, { error: "Rate-limit protection is temporarily unavailable. Please retry shortly." });
+  }
   const storageCheck = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY);
   if (!storageCheck.ok) {
     const githubMessage = typeof storageCheck.data?.message === "string" ? storageCheck.data.message : "No error message returned.";
