@@ -3,7 +3,7 @@ const SUPABASE_PUBLISHABLE_KEY="sb_publishable_axqMDJNtDaKgkZNssRifkw__4R9yWIk";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=s=>document.querySelector(s);
 const on=(s,e,fn)=>$(s)?.addEventListener(e,fn);
-let user=null,profile=null,profileOwnerId=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false,currentIssueState="open",currentIssue=null,currentRepositoryBranch="main";
+let user=null,profile=null,profileOwnerId=null,viewingProfileUsername=null,repositories=[],starredIds=new Set(),authMode="signin",appReady=false,currentRepository=null,currentRepositoryPath="",editingRepositoryFile=false,currentIssueState="open",currentIssue=null,currentRepositoryBranch="main";
 const fallbackUsername=new URLSearchParams(location.search).get("user")||"niklas-s2013";
 function escapeHtml(value=""){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function functionErrorMessage(error,fallback="Request failed."){
@@ -40,6 +40,7 @@ function renderProfile(){
  if(p.website)details.push('<a href="'+escapeHtml(p.website)+'" target="_blank" rel="noopener noreferrer">↗ &nbsp;'+escapeHtml(p.website.replace(/^https?:\/\//,""))+'</a>');
  $("#profile-details").innerHTML=details.join("");
  $("#repo-owner").value=p.username||fallbackUsername;
+ $("#edit-profile")?.classList.toggle("hidden",!user||profileOwnerId!==user.id);
  $("#edit-display-name").value=p.display_name||"";
  $("#edit-username").value=p.username||"";
  $("#edit-bio").value=p.bio||"";
@@ -170,14 +171,35 @@ function renderDashboard(){
  const list=$("#dashboard-repo-list"),recent=$("#recent-repositories");
  if(!list||!recent)return;
  const sorted=[...repositories].sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
- list.innerHTML=sorted.slice(0,8).map(r=>'<a class="dashboard-repo-link" href="#repo/'+encodeURIComponent(r.name)+'"><span class="dashboard-repo-avatar">'+escapeHtml(initials(profile?.username||fallbackUsername))+'</span><span>' +escapeHtml(profile?.username||fallbackUsername)+'/'+escapeHtml(r.name)+'</span></a>').join("")||'<div class="sidebar-loading">No repositories yet.</div>';
- recent.innerHTML=sorted.slice(0,4).map(r=>'<article class="recent-repo-card"><a href="#repo/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><p>'+escapeHtml(r.description||"No description provided.")+'</p><small>'+(r.visibility==="private"?"🔒 Private":"◉ Public")+(r.language?" · "+escapeHtml(r.language):"")+'</small></article>').join("")||'<div class="recent-repo-card"><p>Create a repository to see it here.</p></div>';
+ list.innerHTML=sorted.slice(0,8).map(r=>'<a class="dashboard-repo-link" href="#repo/'+encodeURIComponent(profile?.username||fallbackUsername)+'/'+encodeURIComponent(r.name)+'"><span class="dashboard-repo-avatar">'+escapeHtml(initials(profile?.username||fallbackUsername))+'</span><span>' +escapeHtml(profile?.username||fallbackUsername)+'/'+escapeHtml(r.name)+'</span></a>').join("")||'<div class="sidebar-loading">No repositories yet.</div>';
+ recent.innerHTML=sorted.slice(0,4).map(r=>'<article class="recent-repo-card"><a href="#repo/'+encodeURIComponent(profile?.username||fallbackUsername)+'/'+encodeURIComponent(r.name)+'">'+escapeHtml(r.name)+'</a><p>'+escapeHtml(r.description||"No description provided.")+'</p><small>'+(r.visibility==="private"?"🔒 Private":"◉ Public")+(r.language?" · "+escapeHtml(r.language):"")+'</small></article>').join("")||'<div class="recent-repo-card"><p>Create a repository to see it here.</p></div>';
 }
 function showDashboard(){
  $("#dashboard-view")?.classList.remove("hidden");
  $("#profile-view")?.classList.add("hidden");
  $(".profile-tabs")?.classList.add("hidden");
  $("#global-username").textContent="Dashboard";
+}
+async function showUserProfile(username){
+ const requested=String(username||"").trim();
+ if(!/^[A-Za-z0-9-]{3,39}$/.test(requested)){toast("Invalid username in profile URL.");return;}
+ const normalized=requested.toLowerCase();
+ if(viewingProfileUsername===normalized&&profile?.username?.toLowerCase()===normalized){showProfile();return;}
+ viewingProfileUsername=normalized;
+ const isOwnProfile=!!user&&profile?.id===user.id&&profile?.username?.toLowerCase()===normalized;
+ if(!isOwnProfile){
+  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_profile",username:requested}});
+  if(viewingProfileUsername!==normalized)return;
+  if(error||data?.error){showDashboard();toast(data?.error||await functionErrorMessage(error,"Profile not found."));return;}
+  profile=data.profile;profileOwnerId=profile.id;
+ }
+ renderProfile();
+ $("#dashboard-view")?.classList.add("hidden");$("#repo-page")?.classList.add("hidden");
+ $("#profile-view")?.classList.remove("hidden");$(".profile-tabs")?.classList.remove("hidden");
+ $("#global-username").textContent=profile?.username||requested;
+ document.querySelectorAll(".profile-tab").forEach(t=>t.classList.toggle("active",t.dataset.tab==="repositories"));
+ $("#repositories-view").classList.remove("hidden");$("#profile-placeholder").classList.add("hidden");
+ await loadRepositories();
 }
 function showProfile(){
  $("#dashboard-view")?.classList.add("hidden");
@@ -188,8 +210,8 @@ function showProfile(){
  $("#repositories-view").classList.remove("hidden");
  $("#profile-placeholder").classList.add("hidden");
 }
-on("#top-avatar","click",()=>showProfile());
-on("#sidebar-profile-link","click",e=>{e.preventDefault();showProfile();});
+on("#top-avatar","click",()=>{if(profile?.username)location.hash="#/"+encodeURIComponent(profile.username);});
+on("#sidebar-profile-link","click",e=>{e.preventDefault();if(profile?.username)location.hash="#/"+encodeURIComponent(profile.username);});
 on("#gitcore-home","click",e=>{e.preventDefault();showDashboard();});
 on("#dashboard-create-repo","click",()=>$("#new-repo").click());
 on("#sidebar-new-repo","click",()=>$("#new-repo").click());
@@ -330,7 +352,7 @@ async function showRepository(ownerUsername,name){
  $("#repo-about-created").textContent=formatRepoDate(repo.created_at);
  $("#repo-about-updated").textContent=formatRepoDate(repo.updated_at);
  $("#repo-owner-link").textContent=owner;
- $("#repo-owner-link").href="#";
+ $("#repo-owner-link").href="#/"+encodeURIComponent(owner);
  $("#repo-quickstart-path").textContent=owner+"/"+repo.name;
  const star=$("#repo-page-star");
  star.textContent=repo.starred?"★ Starred":"☆ Star";
@@ -342,6 +364,13 @@ async function showRepository(ownerUsername,name){
 }
 function routeFromHash(){
  if(!appReady)return;
+ const hash=location.hash||"#/";
+ if(hash==="#/"||hash==="#home"){
+  if(user&&profile?.id!==user.id){viewingProfileUsername=null;loadPage();return;}
+  viewingProfileUsername=null;showDashboard();return;
+ }
+ const profileMatch=hash.match(/^#\/?([A-Za-z0-9-]{3,39})$/);
+ if(profileMatch&&!["home","profile","repositories","settings","feed"].includes(profileMatch[1].toLowerCase())){showUserProfile(profileMatch[1]);return;}
  const match=location.hash.match(/^#repo\/([^/]+)\/([^/]+)$/);
  if(match){showRepository(match[1],match[2]);return;}
  const legacyMatch=location.hash.match(/^#repo\/([^/]+)$/);
