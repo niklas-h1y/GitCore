@@ -462,7 +462,7 @@ Deno.serve(async (req: Request) => {
     if (user?.id) {
       const accountLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "user:" + user.id, 120, 60);
       if (!accountLimit.allowed) return rateLimitedResponse(accountLimit.retry_after, "account");
-      const writeActions = new Set(["create_repository", "update_profile", "toggle_star", "write", "delete", "rename", "create_issue", "update_issue", "add_issue_comment", "create_branch", "create_pull_request", "merge_pull_request", "close_pull_request", "publish_pages", "unpublish_pages"]);
+      const writeActions = new Set(["create_repository", "update_profile", "toggle_star", "write", "delete", "rename", "create_issue", "update_issue", "add_issue_comment", "create_branch", "create_pull_request", "merge_pull_request", "close_pull_request", "publish_pages", "unpublish_pages", "dispatch_artifact_test"]);
       if (writeActions.has(action)) {
         const writeLimit = await consumeRateLimit(supabaseUrl, String(apiKey), bearer, "write:" + user.id, 30, 60);
         if (!writeLimit.allowed) return rateLimitedResponse(writeLimit.retry_after, "write");
@@ -992,6 +992,34 @@ Deno.serve(async (req: Request) => {
     const saved = await writeRegistry(githubToken, registry, registrySha);
     if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not save your comment. Reload and retry." });
     return response(200, { comment, issue });
+  }
+
+  if (action === "list_actions_runs" || action === "dispatch_artifact_test") {
+    const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
+    const ownerPair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((repo) => repo.id === repositoryId));
+    const ownerId = ownerPair?.[0]; const owner = ownerPair?.[1];
+    const repo = owner?.repositories.find((item) => item.id === repositoryId);
+    if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or inaccessible." });
+    if (user?.id !== ownerId) return response(403, { error: "Only the repository owner can access Actions for this repository." });
+    const workflowPath = "/repos/" + STORAGE_REPOSITORY + "/actions/workflows/gitcore-artifact-test.yml";
+    if (action === "dispatch_artifact_test") {
+      const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name } }) });
+      if (!dispatched.ok) return response(dispatched.status === 404 ? 503 : 502, { error: "Could not dispatch the artifact test workflow. Check Actions permissions and workflow availability." });
+      return response(200, { queued: true, message: "Artifact test queued." });
+    }
+    const result = await githubRequest(githubToken, workflowPath + "/runs?per_page=20");
+    if (!result.ok) return response(502, { error: "Could not load GitCore Actions runs." });
+    const runs = Array.isArray(result.data?.workflow_runs) ? result.data.workflow_runs : [];
+    const matching = runs.filter((run: Record<string, unknown>) => {
+      const title = String(run.display_title || "");
+      const branch = String(run.head_branch || "");
+      return title.includes(owner.username + "/" + repo.name) || (branch === "main" && run.name === "GitCore repository artifact test");
+    }).slice(0, 10);
+    const enriched = await Promise.all(matching.map(async (run: Record<string, unknown>) => {
+      const artifacts = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + Number(run.id) + "/artifacts?per_page=20");
+      return { id: run.id, name: run.name, run_number: run.run_number, status: run.status, conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url, artifacts: artifacts.ok && Array.isArray(artifacts.data?.artifacts) ? artifacts.data.artifacts.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) : [] };
+    }));
+    return response(200, { runs: enriched });
   }
 
   return response(400, { error: "Unsupported action." });
