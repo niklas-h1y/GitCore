@@ -297,6 +297,50 @@ async function publishToGitHubPages(token: string, username: string, repoName: s
   return { url: pagesPublicUrl(username, repoName), site_path: sitePath };
 }
 
+async function queuePagesScan(token: string, username: string, repoName: string, files: { path: string; bytes: Uint8Array; contentType: string }[], operation: "publish" | "unpublish") {
+  const queueId = crypto.randomUUID();
+  const queuePrefix = ".github-workspace/publish-queue/" + queueId;
+  const ref = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/ref/heads/main");
+  const parentSha = ref.data?.object?.sha;
+  if (!ref.ok || typeof parentSha !== "string") throw new Error("Could not stage files in private storage for malware scanning.");
+  const parent = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/commits/" + encodeURIComponent(parentSha));
+  const baseTree = parent.data?.tree?.sha;
+  if (!parent.ok || typeof baseTree !== "string") throw new Error("Could not read the private staging branch.");
+  const treeEntries: Record<string, unknown>[] = [];
+  const manifest = { username, repository: repoName, operation, files: files.map((file) => file.path), created_at: new Date().toISOString() };
+  const manifestBlob = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/blobs", {
+    method: "POST", body: JSON.stringify({ content: base64FromUtf8(JSON.stringify(manifest)), encoding: "base64" }),
+  });
+  if (!manifestBlob.ok || typeof manifestBlob.data?.sha !== "string") throw new Error("Could not create private scan manifest.");
+  treeEntries.push({ path: queuePrefix + "/manifest.json", mode: "100644", type: "blob", sha: manifestBlob.data.sha });
+  for (const file of files) {
+    const blob = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/blobs", {
+      method: "POST", body: JSON.stringify({ content: base64FromBytes(file.bytes), encoding: "base64" }),
+    });
+    if (!blob.ok || typeof blob.data?.sha !== "string") throw new Error("Could not stage website file for scanning: " + file.path);
+    treeEntries.push({ path: queuePrefix + "/payload/" + file.path, mode: "100644", type: "blob", sha: blob.data.sha });
+  }
+  const tree = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/trees", {
+    method: "POST", body: JSON.stringify({ base_tree: baseTree, tree: treeEntries }),
+  });
+  if (!tree.ok || typeof tree.data?.sha !== "string") throw new Error("Could not assemble the private scan queue.");
+  const commit = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/commits", {
+    method: "POST", body: JSON.stringify({ message: "Stage private GitCore Pages security scan " + queueId, tree: tree.data.sha, parents: [parentSha] }),
+  });
+  if (!commit.ok || typeof commit.data?.sha !== "string") throw new Error("Could not commit the private scan queue.");
+  const updated = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/git/refs/heads/main", {
+    method: "PATCH", body: JSON.stringify({ sha: commit.data.sha, force: false }),
+  });
+  if (!updated.ok) throw new Error("Private storage changed concurrently while staging the scan. Retry publishing.");
+  const dispatched = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/actions/workflows/security-scan-publish.yml/dispatches", {
+    method: "POST",
+    body: JSON.stringify({ ref: "main", inputs: { queue_id: queueId, username, repository: repoName, operation } }),
+  });
+  if (!dispatched.ok) throw new Error(dispatched.status === 403
+    ? "Private files were staged, but GitHub could not start the antivirus workflow. Grant Actions: read and write on Github-Storage to GITHUB_TOKEN."
+    : "Private files were staged, but the antivirus workflow could not start (HTTP " + dispatched.status + ").");
+  return { queue_id: queueId };
+}
 function isBlockedPublishPath(path: string) {
   const lower = path.toLowerCase();
   const parts = lower.split("/");
@@ -483,7 +527,8 @@ Deno.serve(async (req: Request) => {
       if (action === "publish_pages") {
         files = await collectPagesFiles(githubToken, owner!, repo, branch!.ref, folder);
       }
-      const deployment = await publishToGitHubPages(githubToken, owner!.username, repo.name, files);
+      const queued = await queuePagesScan(githubToken, owner!.username, repo.name, files, action === "publish_pages" ? "publish" : "unpublish");
+      const deployment = { url: pagesPublicUrl(owner!.username, repo.name), site_path: sitePath };
       const now = new Date().toISOString();
       repo.pages = {
         enabled: action === "publish_pages", branch: action === "publish_pages" ? branchName : branchName,
@@ -498,7 +543,7 @@ Deno.serve(async (req: Request) => {
         enabled: action === "publish_pages", branch: branchName, folder,
         url: action === "publish_pages" ? deployment.url : null,
         site_path: sitePath, updated_at: now, files: files.length,
-        deployment: "queued",
+        deployment: "security_scan_queued", scan_status: "pending", scan_queue_id: queued.queue_id,
       });
     } catch (error) {
       console.error("GitCore Pages deployment failed", error);
