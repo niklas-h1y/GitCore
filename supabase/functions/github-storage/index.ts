@@ -1010,16 +1010,14 @@ Deno.serve(async (req: Request) => {
     const result = await githubRequest(githubToken, workflowPath + "/runs?per_page=20");
     if (!result.ok) return response(502, { error: "Could not load GitCore Actions runs." });
     const runs = Array.isArray(result.data?.workflow_runs) ? result.data.workflow_runs : [];
-    const matching = runs.filter((run: Record<string, unknown>) => {
-      const title = String(run.display_title || "");
-      const branch = String(run.head_branch || "");
-      return title === "GitCore artifact test: " + owner.username + "/" + repo.name;
-    }).slice(0, 10);
-    const enriched = await Promise.all(matching.map(async (run: Record<string, unknown>) => {
+    const enriched = await Promise.all(runs.slice(0, 20).map(async (run: Record<string, unknown>) => {
       const artifacts = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + Number(run.id) + "/artifacts?per_page=20");
-      return { id: run.id, name: run.name, run_number: run.run_number, status: run.status, conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url, artifacts: artifacts.ok && Array.isArray(artifacts.data?.artifacts) ? artifacts.data.artifacts.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) : [] };
+      const items = artifacts.ok && Array.isArray(artifacts.data?.artifacts) ? artifacts.data.artifacts : [];
+      const owned = items.filter((item: Record<string, unknown>) => item.name === "gitcore-" + owner.username + "-" + repo.name);
+      if (!owned.length) return null;
+      return { id: run.id, name: run.name, run_number: run.run_number, status: run.status, conclusion: run.conclusion, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
     }));
-    return response(200, { runs: enriched });
+    return response(200, { runs: enriched.filter(Boolean).slice(0, 10) });
   }
 
   return response(400, { error: "Unsupported action." });
