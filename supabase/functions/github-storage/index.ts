@@ -10,7 +10,7 @@ const MAX_PATH_BYTES = 1024;
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
   "Content-Type": "application/json",
 };
 type User = { id: string; email?: string; user_metadata?: Record<string, unknown> };
