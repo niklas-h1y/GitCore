@@ -243,13 +243,25 @@ function showRepositoryTab(tab){
  $("#repo-pulls-placeholder").classList.toggle("hidden",tab!=="pull-requests");
  $("#repo-commits-view").classList.toggle("hidden",tab!=="commits");
  $("#repo-pages-view").classList.toggle("hidden",tab!=="pages");
+ $("#repo-actions-view").classList.toggle("hidden",tab!=="actions");
  if(tab==="commits"&&currentRepository)loadRepositoryCommits(currentRepository);
  if(tab==="pages"&&currentRepository)loadRepositoryPages(currentRepository);
+ if(tab==="actions"&&currentRepository)loadRepositoryActions(currentRepository);
  if(tab==="issues"&&currentRepository)loadRepositoryIssues(currentRepository);
  if(tab==="pull-requests"&&currentRepository)loadPullRequests(currentRepository);
 }
 document.querySelectorAll("[data-repo-tab]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showRepositoryTab(link.dataset.repoTab);}));
 
+async function loadRepositoryActions(repo){
+ const status=$("#actions-run-status"),list=$("#actions-runs-list"),button=$("#actions-run-artifact-test");
+ if(!status||!list)return;
+ status.textContent="Loading workflow runs…";list.innerHTML="";
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_actions_runs",repository_id:repo.id}});
+ if(error||data?.error){status.textContent=data?.error||"Could not load Actions.";return;}
+ const runs=data.runs||[];status.textContent=runs.length?runs.length+" recent workflow run(s).":"No workflow runs yet.";
+ list.innerHTML=runs.map(run=>'<article class="actions-run-card"><div class="actions-run-icon '+escapeHtml(run.conclusion||run.status||"queued")+'">'+(run.conclusion==="success"?"✓":run.conclusion==="failure"?"×":"●")+'</div><div class="actions-run-main"><strong>'+escapeHtml(run.name||"GitCore artifact test")+'</strong><span>#'+escapeHtml(String(run.run_number||run.id))+' · '+escapeHtml(run.status==="completed"?(run.conclusion||"completed"):run.status||"queued")+' · '+escapeHtml(new Date(run.created_at).toLocaleString())+'</span>'+(run.artifacts?.length?'<div class="actions-artifact-list">'+run.artifacts.map(item=>'<span>▣ '+escapeHtml(item.name)+' · '+escapeHtml((item.size_in_bytes/1024).toFixed(1))+' KB</span>').join("")+'</div>':"")+'</div><a class="secondary-button actions-run-link" href="'+escapeHtml(run.html_url)+'" target="_blank" rel="noopener noreferrer">View run ↗</a></article>').join("");
+}
+on("#actions-run-artifact-test","click",async()=>{if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Only the repository owner can run artifact tests.");return;}const button=$("#actions-run-artifact-test");button.disabled=true;button.textContent="Queueing…";const {data,error}=await db.functions.invoke("github-storage",{body:{action:"dispatch_artifact_test",repository_id:currentRepository.id}});button.disabled=false;button.textContent="Run artifact test";if(error||data?.error){toast(data?.error||"Could not start artifact test.");return;}toast("Artifact test queued.");loadRepositoryActions(currentRepository);});
 async function loadRepositoryPages(repo){
  const status=$("#pages-status"),controls=$("#pages-controls"),publish=$("#pages-publish"),unpublish=$("#pages-unpublish"),panel=$("#pages-url-panel");
  status.textContent="Checking publishing status…";
