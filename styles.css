@@ -327,3 +327,26 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 .repo-pages-toggle{display:flex;align-items:flex-start;gap:10px;padding:12px 0;margin:2px 0 8px;border-top:1px solid #30363d}.repo-pages-toggle input{width:16px;height:16px;flex:0 0 16px;margin-top:3px;accent-color:#238636}.repo-pages-toggle span{display:grid;gap:5px}.repo-pages-toggle small{color:#8b949e;font-size:12px;line-height:1.5}#repo-edit-pages-url{color:#8b949e;background:#161b22;cursor:text}
 .repo-about-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.repo-about-heading h2{margin:0}.repo-about-edit{width:28px;height:28px;border:1px solid transparent;border-radius:6px;background:transparent;color:#8b949e;font-size:16px;cursor:pointer}.repo-about-edit:hover{border-color:#30363d;background:#161b22;color:#e6edf3}\n.repo-file-entry{display:flex;align-items:stretch;border-bottom:1px solid #21262d}.repo-file-entry:last-child{border-bottom:0}.repo-file-entry .repo-file-row{flex:1;min-width:0;border-bottom:0}.repo-file-rename{align-self:center;margin:0 10px;padding:5px 9px;border:1px solid #30363d;border-radius:6px;background:#161b22;color:#c9d1d9;font-size:12px;cursor:pointer}.repo-file-rename:hover{border-color:#58a6ff;color:#58a6ff}@media(max-width:480px){.repo-file-rename{margin:0 5px;padding:5px 7px}}\n
+/* Repository Code dropdown */
+.code-menu-wrap{position:relative}
+.code-button{display:inline-flex;align-items:center;gap:8px;background:#238636;border:1px solid #2ea043;border-radius:6px;color:#fff;padding:7px 13px;font-weight:600;font-size:13px;cursor:pointer}
+.code-button:hover{background:#2ea043}
+.code-menu{position:absolute;z-index:60;right:0;top:calc(100% + 8px);width:min(420px,calc(100vw - 28px));background:#010409;border:1px solid #484f58;border-radius:10px;box-shadow:0 12px 35px #0009;color:#e6edf3;overflow:hidden}
+.code-menu-tabs{display:flex;border-bottom:1px solid #30363d;padding:0 14px;gap:14px}
+.code-menu-tabs button{background:none;border:0;color:#c9d1d9;padding:14px 8px 12px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
+.code-menu-tabs button.active{border-bottom-color:#fd8c73;color:#f0f6fc}
+#code-menu-local,#code-menu-codespaces{padding:18px}
+.code-menu-section-title{font-weight:600;margin-bottom:16px}
+.code-menu-methods{display:flex;border:1px solid #484f58;border-radius:7px;width:max-content;max-width:100%;overflow:hidden;margin-bottom:12px}
+.code-menu-methods button{background:transparent;color:#c9d1d9;border:0;border-right:1px solid #484f58;padding:8px 12px;cursor:pointer}
+.code-menu-methods button:last-child{border-right:0}
+.code-menu-methods button.active{background:#30363d;color:#fff;font-weight:600}
+.code-menu-url-row{display:flex;gap:6px}
+.code-menu-url-row input{min-width:0;flex:1;background:#0d1117;border:1px solid #484f58;border-radius:6px;padding:10px;color:#e6edf3;font:12px ui-monospace,monospace}
+.code-menu-url-row button{width:42px;border:1px solid #484f58;border-radius:6px;background:#21262d;color:#e6edf3;font-size:19px}
+.code-menu-help{font-size:12px;color:#8b949e;line-height:1.5;margin:10px 0 0}
+.code-menu-divider{border-top:1px solid #30363d;margin:18px -18px 10px}
+.code-menu-action{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:5px;color:#e6edf3;padding:10px 8px;font-size:13px;cursor:pointer}
+.code-menu-action:hover{background:#161b22}
+.code-menu-action:disabled{opacity:.55;cursor:wait}
+@media(max-width:480px){.code-menu{right:-2px}}
