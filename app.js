@@ -28,6 +28,19 @@ async function ensureProfile(){
  profileOwnerId=data.profile.id;return data.profile;
 }
 async function profileImageToPngBase64(file){if(file.size>8*1024*1024)throw new Error("Choose an image smaller than 8 MB.");const image=new Image(),url=URL.createObjectURL(file);try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("Could not read this image."));image.src=url;});const scale=Math.min(1,256/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);const data=canvas.toDataURL("image/png").split(",")[1];if(data.length>350000)throw new Error("Image is too detailed. Choose a smaller image.");return data;}finally{URL.revokeObjectURL(url);}}
+const ACHIEVEMENTS = {
+ first_repo: { title: "First Seed", color: "#2ea043", desc: "Created your first repository", icon: "✦" },
+ pages_live: { title: "Web Publisher", color: "#1f6feb", desc: "Published a GitCore Pages site", icon: "◈" },
+ action_hero: { title: "Automator", color: "#a371f7", desc: "Completed a GitCore Action run", icon: "⚙" },
+ clean_scan: { title: "Verified Safe", color: "#d29922", desc: "Passed ClamAV security check", icon: "✓" }
+};
+function renderAchievements(unlocked={}) {
+ const icons=$("#achievement-icons"),list=$("#achievement-list");if(!icons||!list)return;
+ const entries=Object.entries(ACHIEVEMENTS);
+ icons.innerHTML=entries.map(([key,item])=>'<span class="achievement-icon '+(unlocked[key]?'unlocked':'locked')+'" title="'+escapeHtml(item.title)+'" style="--achievement-color:'+item.color+'">'+item.icon+'</span>').join("");
+ list.innerHTML=entries.map(([key,item])=>'<div class="achievement-row '+(unlocked[key]?'unlocked':'locked')+'"><span class="achievement-row-icon" style="color:'+item.color+'">'+item.icon+'</span><span><strong>'+escapeHtml(item.title)+'</strong><small>'+escapeHtml(item.desc)+'</small></span><span class="achievement-earned">'+(unlocked[key]?'Earned':'Locked')+'</span></div>').join("");
+}
+
 function renderProfile(){
  const p=profile||profileFallback(),name=p.display_name||p.username||fallbackUsername;
  $("#global-username").textContent=$("#profile-view")?.classList.contains("hidden")?"Dashboard":(p.username||fallbackUsername);
@@ -40,6 +53,7 @@ function renderProfile(){
  if(p.location)details.push('<span>⌖ &nbsp;'+escapeHtml(p.location)+'</span>');
  if(p.website)details.push('<a href="'+escapeHtml(p.website)+'" target="_blank" rel="noopener noreferrer">↗ &nbsp;'+escapeHtml(p.website.replace(/^https?:\/\//,""))+'</a>');
  $("#profile-details").innerHTML=details.join("");
+ renderAchievements(p.achievements||{});
  $("#repo-owner").value=p.username||fallbackUsername;
  $("#edit-profile")?.classList.toggle("hidden",!user||profileOwnerId!==user.id);
  $("#edit-display-name").value=p.display_name||"";
