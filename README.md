@@ -16,7 +16,7 @@ GitCore is an independent developer platform for creating, managing, and collabo
 - **Private persistence:** the private repository `niklas-h1y/Github-Storage` stores workspace metadata and repository files.
 - **Metadata index:** `.github-workspace/registry.json` in the private storage repository.
 - **File layout:** `<username>/<repository-name>/<relative-file-path>`.
-- **Static publishing:** GitCore Pages copies only the selected root or `/docs` website files into `sites/<username>/<repository>/` in the separate `Gitcore-Pages` repository, then dispatches a GitHub Actions workflow to deploy the collection with GitHub Pages.
+- **Static publishing:** GitCore stages selected root or `/docs` website files in private `Github-Storage`, dispatches a private GitHub Actions workflow, scans the staged payload with ClamAV, and only on a clean scan copies it into `sites/<username>/<repository>/` in `Gitcore-Pages`. The Pages deployment workflow then deploys the collection.
 
 GitCore uses GitHub's REST API as an infrastructure interface to its private storage repository. GitHub is a backend hosting dependency; GitCore is a separate application with its own name, icon, interface, and product identity.
 
@@ -26,13 +26,13 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 
 - Browser code contains only the Supabase project URL and publishable key.
 - The GitHub fine-grained token is stored only as the Supabase Edge Function secret `GITHUB_TOKEN`.
-- The Supabase Edge Function uses the server-side `GITHUB_TOKEN` to copy approved files into `Gitcore-Pages` and dispatch its deployment workflow. The token is never exposed to browser code.
+- The Supabase Edge Function uses server-side `GITHUB_TOKEN` to stage files privately and dispatch the malware workflow. `Github-Storage` Actions requires `PAGES_DEPLOY_TOKEN` as a repository Actions secret; it must be a fine-grained token restricted to `Gitcore-Pages` with Contents read/write and Actions read/write. `GITHUB_TOKEN` needs Contents read/write and Actions read/write on `Github-Storage`. Neither credential is exposed to browser code.
 - No GitHub token is written to either Git repository, published website, or browser code.
 - The Edge Function validates Supabase access tokens and resolves the owner UUID and username from the private registry. It does not trust a client-supplied owner or storage prefix.
 - Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
 - Creating repositories, updating profiles, starring, writing/deleting files, and publishing/unpublishing Pages require a valid owner session.
-- Only repositories marked public can be published. Published website files are public by design. The bridge is one-way: GitCore copies selected files to `Gitcore-Pages`; published sites receive no credentials or API access to GitCore or `Github-Storage`. The publisher rejects common secret-bearing filenames, scans text files for several common credential formats, and excludes symlinks. These checks are best-effort, not a guarantee that content is secret-free. GitHub Pages project sites share the `niklas-h1y.github.io` origin, so path separation is not a browser security boundary; configure a separate custom hostname for Gitcore-Pages before hosting untrusted JavaScript.
-- Keep `Github-Storage` private. The fine-grained token needs access to `Github-Storage` and `Gitcore-Pages`: **Contents: Read and write** on both, **Metadata: Read-only**, and **Actions: Read and write** on `Gitcore-Pages` so the Edge Function can dispatch deployment. Never put the token in browser code or commit it.
+- Only repositories marked public can be published. Published website files are public by design. ClamAV scanning runs on private staged files before publication; an infected or failed scan blocks deployment. This is signature-based antivirus, not a guarantee against unknown, obfuscated, or behaviorally malicious JavaScript. The bridge is one-way: GitCore copies selected files to `Gitcore-Pages`; published sites receive no credentials or API access to GitCore or `Github-Storage`. The publisher rejects common secret-bearing filenames, scans text files for several common credential formats, and excludes symlinks. These checks are best-effort, not a guarantee that content is secret-free. GitHub Pages project sites share the `niklas-h1y.github.io` origin, so path separation is not a browser security boundary; configure a separate custom hostname for Gitcore-Pages before hosting untrusted JavaScript.
+- Keep `Github-Storage` private. `GITHUB_TOKEN` needs **Contents: Read and write**, **Metadata: Read-only**, and **Actions: Read and write** on `Github-Storage**. Add a separate `PAGES_DEPLOY_TOKEN` Actions secret in `Github-Storage`, restricted to `Gitcore-Pages` with **Contents: Read and write**, **Metadata: Read-only**, and **Actions: Read and write**. The private workflow runs ClamAV before it can copy files into the public Pages repository. Never put either token in browser code or commit it.
 
 ## Current implementation
 
