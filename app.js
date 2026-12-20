@@ -447,29 +447,37 @@ async function loadRepositoryFiles(repo,path=""){
  document.querySelectorAll("[data-dir]").forEach(button=>button.addEventListener("click",()=>loadRepositoryFiles(repo,button.dataset.dir)));
  document.querySelectorAll("[data-file]").forEach(button=>button.addEventListener("click",()=>openRepositoryFile(repo,button.dataset.file)));
 }
+function canEditCurrentRepository(){return !!user&&!!currentRepository&&user.id===currentRepository.owner_id;}
+function downloadRepositoryFile(path,content,binary=false){
+ const bytes=binary?Uint8Array.from(atob(content),c=>c.charCodeAt(0)):new TextEncoder().encode(content||"");
+ const blob=new Blob([bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=path.split("/").pop()||"download";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function openRepositoryFileModal(path="",content="",isEdit=false){
- editingRepositoryFile=isEdit;
- $("#repo-file-modal-title").textContent=isEdit?"Edit file":"Create a new file";
+ const canEdit=canEditCurrentRepository();
+ editingRepositoryFile=isEdit&&canEdit;
+ $("#repo-file-modal-title").textContent=isEdit?(canEdit?"Edit file":"View file"):"Create a new file";
  $("#repo-file-path").value=path;
- $("#repo-file-path").readOnly=isEdit;
+ $("#repo-file-path").readOnly=isEdit||!canEdit;
  $("#repo-file-content").value=content;
+ $("#repo-file-content").readOnly=!canEdit;
  $("#repo-file-message").value=isEdit?"Update "+path:"Add "+(path.split("/").pop()||"file");
+ $("#repo-file-message").closest("label").classList.toggle("hidden",!canEdit);
+ $("#repo-file-save").classList.toggle("hidden",!canEdit);
+ $("#repo-file-download").classList.toggle("hidden",!isEdit);
+ $("#repo-file-download").onclick=()=>downloadRepositoryFile(path,content,false);
  openModal("repo-file-modal");
 }
 async function openRepositoryFile(repo,path){
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"read",repository_id:repo.id,path,branch:currentRepositoryBranch}});
  if(error||data?.error){toast(data?.error||error?.message||"Could not read file.");return;}
- if(data.binary&&data.content_base64){
-  const binary=atob(data.content_base64),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
-  const blob=new Blob([bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download=path.split("/").pop();a.click();URL.revokeObjectURL(url);toast("Binary file downloaded.");return;
- }
+ if(data.binary&&data.content_base64){downloadRepositoryFile(path,data.content_base64,true);toast("Binary file downloaded.");return;}
  openRepositoryFileModal(path,data.content||"",true);
 }
 on("#repo-add-file","click",()=>{if(!currentRepository)return;const prefix=currentRepositoryPath?currentRepositoryPath+"/":"";openRepositoryFileModal(prefix,"",false);});
 on("#repo-empty-add-file","click",()=>$("#repo-add-file").click());
 on("#repo-file-form","submit",async e=>{
- e.preventDefault();if(!currentRepository)return;
+ e.preventDefault();if(!currentRepository)return;if(!canEditCurrentRepository()){toast("Only the repository owner can edit files.");return;}
  const path=$("#repo-file-path").value.trim(),content=$("#repo-file-content").value,message=$("#repo-file-message").value.trim();
  const button=$("#repo-file-save");button.disabled=true;
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path,content,message,replace:editingRepositoryFile,branch:currentRepositoryBranch}});
@@ -481,7 +489,7 @@ function bytesToBase64(buffer){
  const bytes=new Uint8Array(buffer);let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary);
 }
 async function uploadSelectedFiles(input){
- const files=[...(input.files||[])];if(!files.length||!currentRepository)return;
+ const files=[...(input.files||[])];if(!files.length||!currentRepository)return;if(!canEditCurrentRepository()){input.value="";toast("Only the repository owner can upload files.");return;}
  let completed=0,failed=0;
  const controls=["#repo-upload-files","#repo-upload-folder"].map(selector=>$(selector)).filter(Boolean);
  controls.forEach(control=>{control.setAttribute("aria-disabled","true");control.classList.add("is-uploading");});
