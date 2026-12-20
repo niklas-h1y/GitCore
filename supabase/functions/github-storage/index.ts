@@ -1013,7 +1013,7 @@ Deno.serve(async (req: Request) => {
       if (!download.ok) return response(download.status === 404 ? 404 : 502, { error: "GitHub could not download this artifact." });
       const bytes = await download.arrayBuffer();
       if (bytes.byteLength > 50 * 1024 * 1024) return response(413, { error: "Artifact exceeds the 50 MB in-app download limit." });
-      return new Response(bytes, { status: 200, headers: { ...corsHeaders, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="' + expectedName + '-artifact.zip"', "Cache-Control": "private, no-store", "Content-Length": String(bytes.byteLength) } });
+      return new Response(bytes, { status: 200, headers: { ...corsHeaders, "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="' + expectedName + '-artifact.zip"', "Cache-Control": "private, no-store", "Content-Length": String(bytes.byteLength) } });
     }
     if (action === "dispatch_artifact_test") {
       const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name } }) });
