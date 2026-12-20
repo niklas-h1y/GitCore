@@ -1013,7 +1013,7 @@ Deno.serve(async (req: Request) => {
     const matching = runs.filter((run: Record<string, unknown>) => {
       const title = String(run.display_title || "");
       const branch = String(run.head_branch || "");
-      return title.includes(owner.username + "/" + repo.name) || (branch === "main" && run.name === "GitCore repository artifact test");
+      return title === "GitCore artifact test: " + owner.username + "/" + repo.name;
     }).slice(0, 10);
     const enriched = await Promise.all(matching.map(async (run: Record<string, unknown>) => {
       const artifacts = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + Number(run.id) + "/artifacts?per_page=20");
