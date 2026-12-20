@@ -1031,7 +1031,20 @@ Deno.serve(async (req: Request) => {
         id: job.id, name: job.name, status: job.status, conclusion: job.conclusion, started_at: job.started_at, completed_at: job.completed_at,
         steps: Array.isArray(job.steps) ? job.steps.map((step: Record<string, unknown>) => ({ name: step.name, status: step.status, conclusion: step.conclusion, number: step.number })) : [],
       })) : [];
-      return response(200, { jobs });
+      const artifactsResult = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + runId + "/artifacts?per_page=50");
+      const expectedArtifact = "gitcore-" + owner.username + "-" + repo.name;
+      const artifacts = artifactsResult.ok && Array.isArray(artifactsResult.data?.artifacts)
+        ? artifactsResult.data.artifacts.filter((item: Record<string, unknown>) => item.name === expectedArtifact).map((item: Record<string, unknown>) => ({
+            id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired, digest: item.digest,
+          }))
+        : [];
+      const run = {
+        id: runInfo.data.id, name: runInfo.data.name, display_title: runInfo.data.display_title, run_number: runInfo.data.run_number,
+        status: runInfo.data.status, conclusion: runInfo.data.conclusion, event: runInfo.data.event, head_branch: runInfo.data.head_branch,
+        head_sha: runInfo.data.head_sha, created_at: runInfo.data.created_at, run_started_at: runInfo.data.run_started_at,
+        updated_at: runInfo.data.updated_at, actor: { login: runInfo.data.actor?.login }, workflow_name: runInfo.data.name,
+      };
+      return response(200, { run, jobs, artifacts });
     }
     if (action === "download_actions_artifact") {
       const artifactId = Number(body.artifact_id);
