@@ -678,8 +678,12 @@ Deno.serve(async (req: Request) => {
       owner.profile.avatar_url = "data:image/png;base64," + encoded;
     }
     const fields = ["display_name", "avatar_url", "bio", "location", "website"] as const;
-    for (const field of fields) if (typeof body[field] === "string") if (field === "avatar_url" && typeof body.avatar_png_base64 === "string" && body.avatar_png_base64.length) continue;
-      owner.profile[field] = body[field].trim().slice(0, field === "bio" ? 160 : field === "website" ? 200 : field === "avatar_url" ? 350000 : 500);
+    for (const field of fields) {
+      if (typeof body[field] !== "string") continue;
+      if (field === "avatar_url" && typeof body.avatar_png_base64 === "string" && body.avatar_png_base64.length) continue;
+      const maxLength = field === "bio" ? 160 : field === "website" ? 200 : field === "avatar_url" ? 350000 : 500;
+      owner.profile[field] = body[field].trim().slice(0, maxLength);
+    }
     owner.updated_at = new Date().toISOString();
     const saved = await writeRegistry(githubToken, registry, registrySha);
     if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Workspace changed while saving. Reload and retry." });
