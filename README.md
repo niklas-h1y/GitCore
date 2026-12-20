@@ -68,3 +68,8 @@ The storage backend is a shared Git repository, not one native Git repository pe
 ### Repository Actions and artifacts
 
 The repository Actions tab shows artifact-test workflow runs, supports searching and filtering by status, and downloads ZIP artifacts directly through the authenticated `github-storage` Edge Function. Artifact downloads are checked against the selected repository's expected artifact name, are limited to 50 MB, and do not expose the private GitHub token to the browser. The built-in artifact test packages repository files without executing repository code.
+
+
+### Optional repository workflows
+
+Repositories do not receive a `.workflow/` directory automatically. The owner can add it from the repository Actions tab; it is hidden from the normal root file listing until created. After setup, the owner can create YAML files under `.workflow/` using the file editor. YAML editing is currently a file-management feature; only workflow definitions explicitly supported by the GitCore runner are executable. Arbitrary YAML is not executed as code.
