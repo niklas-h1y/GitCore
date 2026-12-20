@@ -1012,7 +1012,7 @@ Deno.serve(async (req: Request) => {
     return response(200, { comment, issue });
   }
 
-  if (["list_actions_runs", "dispatch_artifact_test", "download_actions_artifact", "get_actions_run_details"].includes(action)) {
+  if (["list_actions_runs", "dispatch_artifact_test", "download_actions_artifact", "get_actions_run_details", "rerun_actions_run"].includes(action)) {
     const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
     const ownerPair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((repo) => repo.id === repositoryId));
     const ownerId = ownerPair?.[0]; const owner = ownerPair?.[1];
@@ -1020,6 +1020,16 @@ Deno.serve(async (req: Request) => {
     if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or inaccessible." });
     if (user?.id !== ownerId) return response(403, { error: "Only the repository owner can access Actions for this repository." });
     const workflowPath = "/repos/" + STORAGE_REPOSITORY + "/actions/workflows/gitcore-artifact-test.yml";
+    if (action === "rerun_actions_run") {
+      const runId = Number(body.run_id);
+      if (!Number.isSafeInteger(runId) || runId <= 0) return response(400, { error: "Invalid workflow run ID." });
+      const runInfo = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + runId);
+      if (!runInfo.ok || typeof runInfo.data?.display_title !== "string" || !runInfo.data.display_title.includes(owner.username + "/" + repo.name)) return response(404, { error: "Workflow run not found for this repository." });
+      if (runInfo.data.status !== "completed") return response(409, { error: "Only completed workflow runs can be re-run." });
+      const rerun = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/actions/runs/" + runId + "/rerun", { method: "POST" });
+      if (!rerun.ok) return response(502, { error: "Could not re-run this workflow." });
+      return response(200, { queued: true, run_id: runId });
+    }
     if (action === "get_actions_run_details") {
       const runId = Number(body.run_id);
       if (!Number.isSafeInteger(runId) || runId <= 0) return response(400, { error: "Invalid workflow run ID." });
