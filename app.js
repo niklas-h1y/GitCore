@@ -170,7 +170,7 @@ document.querySelectorAll(".profile-tab").forEach(tab=>tab.addEventListener("cli
 }));
 on("#mobile-menu","click",()=>document.querySelector(".dashboard-sidebar")?.classList.toggle("sidebar-collapsed"));
 on("#global-search","keydown",e=>{if(e.key==="Enter"){const q=e.target.value.toLowerCase();$("#repo-search").value=q;renderRepositories();$("#repo-search").focus();}});
-on("#status-button","click",()=>toast("Profile status editing will be added later."));
+on("#status-button","click",()=>toast("Status messages are not supported yet. Use Edit profile to change your name, bio, location, website, or picture."));
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#global-search").focus();}if(e.key==="Escape")document.querySelectorAll(".modal-backdrop").forEach(m=>m.classList.add("hidden"));});
 db.auth.onAuthStateChange((_event,session)=>{if(_event==="INITIAL_SESSION")return;const next=session?.user||null;if(next?.id!==user?.id){user=next;loadPage();}else updateAuthUI();});
 (async()=>{const {data}=await db.auth.getSession();user=data.session?.user||null;await loadPage();})();
