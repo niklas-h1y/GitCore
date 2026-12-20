@@ -292,10 +292,10 @@ async function openActionsRunDetail(repo,runId){
  $("#run-detail-artifacts").innerHTML=artifacts.length?'<div class="run-artifact-head"><span>Name</span><span>Size</span><span>Digest</span><span></span></div>'+artifacts.map(x=>'<div class="run-artifact-row"><span class="run-artifact-name">⬡ '+escapeHtml(x.name)+'</span><span>'+escapeHtml((Number(x.size_in_bytes||0)/1024).toFixed(2))+' KB</span><code>'+escapeHtml(x.digest||"—")+'</code><button class="actions-download-button" data-run-artifact="'+x.id+'" data-run-artifact-name="'+escapeHtml(x.name)+'" '+(x.expired?"disabled":"")+' type="button">↓</button></div>').join(""):'<div class="run-artifact-empty">No artifacts were uploaded for this run.</div>';
  $("#run-detail-job-nav").querySelectorAll("[data-job-scroll]").forEach(b=>b.addEventListener("click",()=>$("#run-detail-job-graph").children[Number(b.dataset.jobScroll)]?.scrollIntoView({behavior:"smooth",block:"center"})));
  $("#run-detail-artifacts").querySelectorAll("[data-run-artifact]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;const {data,error}=await db.functions.invoke("github-storage",{body:{action:"download_actions_artifact",repository_id:repo.id,artifact_id:b.dataset.runArtifact}});if(error||!(data instanceof Blob)){toast(data?.error||"Artifact download failed.");b.disabled=false;return;}const url=URL.createObjectURL(data),a=document.createElement("a");a.href=url;a.download=b.dataset.runArtifactName+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);b.textContent="✓";}));
- $("#actions-run-rerun").disabled=!bad;
+ $("#actions-run-rerun").disabled=run.status!=="completed";
 }
 on("#actions-run-back","click",closeActionsRunDetail);
-on("#actions-run-rerun","click",()=>toast("Re-run controls will be enabled in a later update."));
+on("#actions-run-rerun","click",async()=>{if(!activeActionsRunRepository||!activeActionsRunId)return;const b=$("#actions-run-rerun");b.disabled=true;b.textContent="Queueing…";const {data,error}=await db.functions.invoke("github-storage",{body:{action:"rerun_actions_run",repository_id:activeActionsRunRepository.id,run_id:activeActionsRunId}});b.textContent="↻ Re-run all jobs";b.disabled=false;if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not re-run workflow."));return;}toast("Workflow re-run queued.");});
 
 on("#actions-refresh","click",()=>currentRepository&&loadRepositoryActions(currentRepository));
 async function addRepositoryWorkflowFolder(){
