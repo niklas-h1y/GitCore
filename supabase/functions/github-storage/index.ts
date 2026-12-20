@@ -200,7 +200,8 @@ function userCanRead(repo: Repo, user: User | null) {
   return repo.visibility === "public" || (!!user && user.id === repo.owner_id);
 }
 function pagesPublicUrl(username: string, repoName: string) {
-  const base = (Deno.env.get("SUPABASE_PUBLIC_URL") || Deno.env.get("SUPABASE_URL") || "https://txabbzuocgukuazwxefv.supabase.co").replace(/\\/$/, "");
+  const rawBase = Deno.env.get("SUPABASE_PUBLIC_URL") || Deno.env.get("SUPABASE_URL") || "https://txabbzuocgukuazwxefv.supabase.co";
+  const base = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
   return base + "/functions/v1/github-storage/pages/" + encodeURIComponent(username) + "/" + encodeURIComponent(repoName) + "/";
 }
 function pageMimeType(path: string) {
@@ -241,7 +242,10 @@ async function servePublishedPage(req: Request, token: string) {
   if (!validUsername(username) || !validRepoName(repoName)) return fail(404, "Published site not found.");
   let requested = parts.slice(2).join("/");
   const trailingSlash = url.pathname.endsWith("/");
-  if (!requested || trailingSlash) requested = requested.replace(/\\/+$/, "") + (requested ? "/" : "") + "index.html";
+  if (!requested || trailingSlash) {
+    while (requested.endsWith("/")) requested = requested.slice(0, -1);
+    requested = (requested ? requested + "/" : "") + "index.html";
+  }
   const safe = safePath(requested);
   if (!safe) return fail(400, "Invalid site path.");
   const loaded = await readRegistry(token);
@@ -260,7 +264,8 @@ async function servePublishedPage(req: Request, token: string) {
   }
   let bytes: Uint8Array;
   try {
-    const binary = atob(result.data.content.replace(/\\s/g, ""));
+    const base64 = result.data.content.split("\n").join("").split("\r").join("").split(" ").join("");
+    const binary = atob(base64);
     bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   } catch { return fail(502, "Page file could not be decoded."); }
   const mime = pageMimeType(safe);
