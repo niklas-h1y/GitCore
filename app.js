@@ -148,6 +148,7 @@ on("#repo-details-form","submit",async e=>{
  $("#repo-page-description").textContent=currentRepository.description||"";
  $("#repo-about-description").textContent=currentRepository.description||"No description provided.";
  $("#repo-about-updated").textContent=formatRepoDate(currentRepository.updated_at);
+ await refreshRepositoryAboutPages(currentRepository);
  button.disabled=false;closeModal("repo-details-modal");renderRepositories();renderDashboard();if($("#repo-pages-view")&&!$("#repo-pages-view").classList.contains("hidden"))loadRepositoryPages(currentRepository);toast(pagesQueued?"Website files queued for private ClamAV scanning. The site changes only after the scan succeeds.":"Repository details saved.");
 });
 on("#edit-profile","click",()=>{if(!user){openModal("auth-modal");toast("Sign in to edit your profile.");return;}openModal("profile-modal");});
@@ -389,6 +390,18 @@ $("#issue-form")?.addEventListener("submit",async e=>{e.preventDefault();if(!cur
 
 // Repository metadata page. File contents/commit browsing will be implemented separately.
 function formatRepoDate(value){return value?new Date(value).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";}
+async function refreshRepositoryAboutPages(repo){
+ const wrap=$("#repo-about-pages-link"),link=$("#repo-about-pages-url");
+ if(!wrap||!link)return;
+ wrap.classList.add("hidden");link.removeAttribute("href");link.textContent="";
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pages_status",repository_id:repo.id}});
+ if(error||data?.error||!data.enabled||!data.url)return;
+ try{
+  const url=new URL(data.url);
+  if(url.protocol!=="https:")return;
+  link.href=url.href;link.textContent=url.hostname+url.pathname;wrap.classList.remove("hidden");
+ }catch{}
+}
 async function showRepository(ownerUsername,name){
  const owner=decodeURIComponent(ownerUsername||profile?.username||fallbackUsername);
  const decoded=decodeURIComponent(name||"");
@@ -426,6 +439,7 @@ async function showRepository(ownerUsername,name){
  $("#repo-about-branch").textContent=repo.default_branch||"main";
  $("#repo-about-created").textContent=formatRepoDate(repo.created_at);
  $("#repo-about-updated").textContent=formatRepoDate(repo.updated_at);
+ await refreshRepositoryAboutPages(repo);
  $("#repo-owner-link").textContent=owner;
  $("#repo-owner-link").href="#/"+encodeURIComponent(owner);
  $("#repo-quickstart-path").textContent=owner+"/"+repo.name;
