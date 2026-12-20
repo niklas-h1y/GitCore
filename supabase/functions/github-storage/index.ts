@@ -878,7 +878,7 @@ Deno.serve(async (req: Request) => {
       if (!result.ok) return response(result.status === 403 ? 429 : 502, { error: "GitHub could not list this directory." });
       if (!Array.isArray(result.data)) return response(400, { error: "The requested path is a file, not a directory." });
       return response(200, { entries: result.data.filter((entry: Record<string, unknown>) =>
-        !(relativePath === "" && String(entry.name).toLowerCase() === "repostats.json")
+        !(relativePath === "" && [ "repostats.json", ".workflow" ].includes(String(entry.name).toLowerCase()))
       ).map((entry: Record<string, unknown>) => ({
         name: entry.name, path: typeof entry.path === "string" ? entry.path.slice(prefix.length + 1) : "",
         type: entry.type, size: entry.size, sha: entry.sha,
@@ -1030,7 +1030,8 @@ Deno.serve(async (req: Request) => {
       if (!owned.length) return null;
       return { id: run.id, name: run.name, display_title: run.display_title, run_number: run.run_number, status: run.status, conclusion: run.conclusion, event: run.event, head_branch: run.head_branch, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
     }));
-    return response(200, { runs: enriched.filter(Boolean).slice(0, 10) });
+    const workflowFolder = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow"));
+    return response(200, { workflow_folder_exists: workflowFolder.ok && Array.isArray(workflowFolder.data), runs: enriched.filter(Boolean).slice(0, 10) });
   }
 
   return response(400, { error: "Unsupported action." });
