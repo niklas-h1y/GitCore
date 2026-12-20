@@ -268,7 +268,7 @@ async function loadRepositoryBranches(repo){
  if(![...select.options].some(o=>o.value===currentRepositoryBranch))currentRepositoryBranch=repo.default_branch||"main";
  select.value=currentRepositoryBranch;
 }
-on("#repo-branch-select","change",e=>{currentRepositoryBranch=e.target.value;if(currentRepository)loadRepositoryFiles(currentRepository,"");});
+on("#repo-branch-select","change",e=>{currentRepositoryBranch=e.target.value;if(currentRepository){loadRepositoryFiles(currentRepository,"");if(!$("#repo-commits-view")?.classList.contains("hidden"))loadRepositoryCommits(currentRepository);}});
 async function loadPullRequests(repo){
  $("#pr-list").classList.remove("hidden");$("#pr-detail").classList.add("hidden");
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_pull_requests",repository_id:repo.id}});
