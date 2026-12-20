@@ -299,14 +299,17 @@ async function collectPagesFiles(token: string, owner: RegistryUser, repo: Repo,
   const totalBytes = entries.reduce((sum: number, entry: any) => sum + (Number(entry.size) || 0), 0);
   if (totalBytes > 20 * 1024 * 1024) throw new Error("This website is larger than the 20 MB GitCore Pages publishing limit.");
   const files: { path: string; bytes: Uint8Array; contentType: string }[] = [];
-  for (const entry of entries) {
-    const relative = entry.path.slice(prefix.length);
-    if (!safePath(relative)) continue;
-    const file = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(entry.path) + "?ref=" + encodeURIComponent(storageRef));
-    if (!file.ok || typeof file.data?.content !== "string" || file.data?.encoding !== "base64") throw new Error("Could not download website file: " + relative);
-    const bytes = bytesFromBase64(file.data.content);
-    if (bytes.byteLength > 750 * 1024) throw new Error("Website file exceeds the 750 KiB per-file limit: " + relative);
-    files.push({ path: relative, bytes, contentType: pageMimeType(relative) });
+  for (let offset = 0; offset < entries.length; offset += 8) {
+    const batch = await Promise.all(entries.slice(offset, offset + 8).map(async (entry: any) => {
+      const relative = entry.path.slice(prefix.length);
+      if (!safePath(relative)) return null;
+      const file = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(entry.path) + "?ref=" + encodeURIComponent(storageRef));
+      if (!file.ok || typeof file.data?.content !== "string" || file.data?.encoding !== "base64") throw new Error("Could not download website file: " + relative);
+      const bytes = bytesFromBase64(file.data.content);
+      if (bytes.byteLength > 750 * 1024) throw new Error("Website file exceeds the 750 KiB per-file limit: " + relative);
+      return { path: relative, bytes, contentType: pageMimeType(relative) };
+    }));
+    files.push(...batch.filter((item): item is { path: string; bytes: Uint8Array; contentType: string } => item !== null));
   }
   return files;
 }
