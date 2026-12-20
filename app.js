@@ -233,11 +233,34 @@ function showRepositoryTab(tab){
  $("#repo-code-view").classList.toggle("hidden",tab!=="code");
  $("#repo-issues-view").classList.toggle("hidden",tab!=="issues");
  $("#repo-pulls-placeholder").classList.toggle("hidden",tab!=="pull-requests");
+ $("#repo-commits-view").classList.toggle("hidden",tab!=="commits");
+ if(tab==="commits"&&currentRepository)loadRepositoryCommits(currentRepository);
  if(tab==="issues"&&currentRepository)loadRepositoryIssues(currentRepository);
  if(tab==="pull-requests"&&currentRepository)loadPullRequests(currentRepository);
 }
 document.querySelectorAll("[data-repo-tab]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showRepositoryTab(link.dataset.repoTab);}));
 
+async function loadRepositoryCommits(repo){
+ const list=$("#repo-commits-list"),detail=$("#repo-commit-detail");
+ if(!list||!detail)return;
+ detail.classList.add("hidden");list.classList.remove("hidden");
+ list.innerHTML='<div class="repo-file-loading">Loading commit history...</div>';
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_commits",repository_id:repo.id,branch:currentRepositoryBranch}});
+ if(error||data?.error){list.innerHTML='<div class="repo-file-error">'+escapeHtml(data?.error||error?.message||"Could not load commit history.")+'</div>';return;}
+ const commits=data.commits||[];
+ list.innerHTML=commits.length?commits.map(c=>'<button class="commit-list-row" data-commit-sha="'+escapeHtml(c.sha)+'"><span class="commit-avatar">'+escapeHtml(initials(c.author_name))+'</span><span class="commit-main"><strong>'+escapeHtml(c.message||"No commit message")+'</strong><small>'+escapeHtml(c.author_name)+' committed '+escapeHtml(c.date?new Date(c.date).toLocaleString():"at an unknown time")+'</small></span><code>'+escapeHtml(String(c.sha).slice(0,7))+'</code></button>').join(""):'<div class="issues-empty"><h3>No commits found</h3><p>File changes create commits in this repository.</p></div>';
+ list.querySelectorAll("[data-commit-sha]").forEach(button=>button.addEventListener("click",()=>openRepositoryCommit(repo,button.dataset.commitSha)));
+}
+async function openRepositoryCommit(repo,sha){
+ const list=$("#repo-commits-list"),detail=$("#repo-commit-detail");
+ list.classList.add("hidden");detail.classList.remove("hidden");
+ detail.innerHTML='<div class="repo-file-loading">Loading commit details...</div>';
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_commit",repository_id:repo.id,branch:currentRepositoryBranch,sha}});
+ if(error||data?.error){detail.innerHTML='<div class="repo-file-error">'+escapeHtml(data?.error||error?.message||"Could not load commit.")+'</div><button class="secondary-button" id="commit-back">← Back to history</button>';$("#commit-back").onclick=()=>loadRepositoryCommits(repo);return;}
+ const c=data.commit;
+ detail.innerHTML='<div class="commit-detail-header"><button class="repo-path-crumb" id="commit-back">← Back to history</button><h2>'+escapeHtml((c.message||"Commit").split("\n")[0])+'</h2><p>'+escapeHtml(c.author_name)+' committed '+escapeHtml(c.date?new Date(c.date).toLocaleString():"at an unknown time")+'</p><div class="commit-summary"><span>'+escapeHtml(c.sha)+'</span><b>+'+c.additions+'</b><i>−'+c.deletions+'</i></div></div>'+(c.files||[]).map(file=>'<article class="commit-file"><div class="commit-file-heading"><strong>'+escapeHtml(file.path)+'</strong><span>'+escapeHtml(file.status)+' · +'+file.additions+' −'+file.deletions+'</span></div>'+(file.patch?'<pre class="commit-patch">'+escapeHtml(file.patch)+'</pre>':'<p class="pr-patch-unavailable">Diff is unavailable for this file (binary, large, or omitted by GitHub).</p>')+'</article>').join("")||'<p class="issues-empty">No repository file changes were included in this commit.</p>';
+ $("#commit-back").onclick=()=>loadRepositoryCommits(repo);
+}
 async function loadRepositoryBranches(repo){
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_branches",repository_id:repo.id}});
  if(error||data?.error){toast(data?.error||error?.message||"Could not load branches.");return;}
