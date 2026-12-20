@@ -234,11 +234,57 @@ function showRepositoryTab(tab){
  $("#repo-issues-view").classList.toggle("hidden",tab!=="issues");
  $("#repo-pulls-placeholder").classList.toggle("hidden",tab!=="pull-requests");
  $("#repo-commits-view").classList.toggle("hidden",tab!=="commits");
+ $("#repo-pages-view").classList.toggle("hidden",tab!=="pages");
  if(tab==="commits"&&currentRepository)loadRepositoryCommits(currentRepository);
+ if(tab==="pages"&&currentRepository)loadRepositoryPages(currentRepository);
  if(tab==="issues"&&currentRepository)loadRepositoryIssues(currentRepository);
  if(tab==="pull-requests"&&currentRepository)loadPullRequests(currentRepository);
 }
 document.querySelectorAll("[data-repo-tab]").forEach(link=>link.addEventListener("click",e=>{e.preventDefault();showRepositoryTab(link.dataset.repoTab);}));
+
+async function loadRepositoryPages(repo){
+ const status=$("#pages-status"),controls=$("#pages-controls"),publish=$("#pages-publish"),unpublish=$("#pages-unpublish"),panel=$("#pages-url-panel");
+ status.textContent="Checking publishing status…";
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pages_status",repository_id:repo.id}});
+ if(error||data?.error){status.textContent=data?.error||error?.message||"Could not load Pages status.";return;}
+ const isOwner=!!user&&user.id===repo.owner_id;
+ controls.classList.toggle("hidden",!isOwner);publish.classList.toggle("hidden",!isOwner);
+ const branchSelect=$("#pages-branch");
+ branchSelect.innerHTML=[...$("#repo-branch-select").options].map(option=>'<option value="'+escapeHtml(option.value)+'">'+escapeHtml(option.value)+'</option>').join("");
+ branchSelect.value=data.branch||repo.default_branch||"main";
+ $("#pages-folder").value=data.folder||"";
+ if(data.enabled){
+  status.textContent="Your site is published.";
+  panel.classList.remove("hidden");
+  $("#pages-url").href=data.url;$("#pages-url").textContent=data.url;
+  publish.textContent="Update published site";
+  unpublish.classList.toggle("hidden",!isOwner);
+ }else{
+  status.textContent="This repository does not have a published website yet.";
+  panel.classList.add("hidden");unpublish.classList.add("hidden");publish.textContent="Publish site";
+ }
+}
+on("#pages-publish","click",async()=>{
+ if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Sign in as the repository owner to publish a site.");return;}
+ const button=$("#pages-publish");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"publish_pages",repository_id:currentRepository.id,branch:$("#pages-branch").value,folder:$("#pages-folder").value}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||error?.message||"Could not publish site.");return;}
+ toast("GitCore Pages published.");await loadRepositoryPages(currentRepository);
+});
+on("#pages-unpublish","click",async()=>{
+ if(!currentRepository||!user||user.id!==currentRepository.owner_id)return;
+ const button=$("#pages-unpublish");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"unpublish_pages",repository_id:currentRepository.id}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||error?.message||"Could not unpublish site.");return;}
+ toast("GitCore Pages unpublished.");await loadRepositoryPages(currentRepository);
+});
+on("#pages-copy","click",async()=>{
+ const url=$("#pages-url").href;if(!url||url==="#")return;
+ try{await navigator.clipboard.writeText(url);toast("Pages URL copied.");}
+ catch{toast("Copy unavailable. Select and copy the URL above.");}
+});
 
 async function loadRepositoryCommits(repo){
  const list=$("#repo-commits-list"),detail=$("#repo-commit-detail");
