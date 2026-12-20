@@ -27,6 +27,7 @@ async function ensureProfile(){
  if(error||data?.error)throw new Error(data?.error||await functionErrorMessage(error,"Could not load workspace profile."));
  profileOwnerId=data.profile.id;return data.profile;
 }
+async function profileImageToPngBase64(file){if(file.size>8*1024*1024)throw new Error("Choose an image smaller than 8 MB.");const image=new Image(),url=URL.createObjectURL(file);try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("Could not read this image."));image.src=url;});const scale=Math.min(1,256/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);const data=canvas.toDataURL("image/png").split(",")[1];if(data.length>350000)throw new Error("Image is too detailed. Choose a smaller image.");return data;}finally{URL.revokeObjectURL(url);}}
 function renderProfile(){
  const p=profile||profileFallback(),name=p.display_name||p.username||fallbackUsername;
  $("#global-username").textContent=$("#profile-view")?.classList.contains("hidden")?"Dashboard":(p.username||fallbackUsername);
@@ -155,7 +156,8 @@ on("#edit-profile","click",()=>{if(!user){openModal("auth-modal");toast("Sign in
 on("#profile-form","submit",async e=>{
  e.preventDefault();if(!user)return;
  const button=$("#save-profile");button.disabled=true;
- const payload={username:profile.username,display_name:$("#edit-display-name").value.trim(),bio:$("#edit-bio").value.trim(),location:$("#edit-location").value.trim(),website:$("#edit-website").value.trim(),avatar_url:$("#edit-avatar-url").value.trim()};
+ let avatar_png_base64=null;const avatarFile=$("#edit-avatar-file")?.files?.[0];if(avatarFile){try{avatar_png_base64=await profileImageToPngBase64(avatarFile);}catch(error){button.disabled=false;toast(error.message||"Could not process profile image.");return;}}
+ const payload={username:profile.username,display_name:$("#edit-display-name").value.trim(),bio:$("#edit-bio").value.trim(),location:$("#edit-location").value.trim(),website:$("#edit-website").value.trim(),avatar_url:$("#edit-avatar-url").value.trim(),...(avatar_png_base64?{avatar_png_base64}:{})};
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"update_profile",...payload}});
  button.disabled=false;
  if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not update profile."));return;}
@@ -404,7 +406,7 @@ document.querySelectorAll("[data-code-menu-tab]").forEach(b=>b.addEventListener(
 on("#repo-copy-url","click",async()=>{try{await navigator.clipboard.writeText($("#repo-clone-url").value);toast("Repository link copied.");}catch{ $("#repo-clone-url").select();toast("Select and copy the repository link.");}});
 on("#repo-open-page","click",()=>{if(currentRepository)location.hash=repositoryPageUrl(currentRepository).split("#")[1];closeCodeMenu();});
 on("#repo-download-zip","click",downloadCurrentRepositoryZip);
-document.addEventListener("click",e=>{if(!e.target.closest(".code-menu-wrap"))closeCodeMenu();});
+document.addEventListener("click",e=>{const menu=$("#repo-code-menu"),button=$("#repo-code-button");if(!menu?.contains(e.target)&&!button?.contains(e.target))closeCodeMenu();});
 function formatRepoDate(value){return value?new Date(value).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"—";}
 async function refreshRepositoryAboutPages(repo){
  const wrap=$("#repo-about-pages-link"),link=$("#repo-about-pages-url");
