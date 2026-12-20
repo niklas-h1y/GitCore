@@ -257,7 +257,7 @@ async function loadRepositoryActions(repo){
  status.textContent="Loading workflow runs…";list.innerHTML='<div class="repo-file-loading">Loading workflow runs…</div>';
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"list_actions_runs",repository_id:repo.id}});
  if(error||data?.error){status.textContent=data?.error||await functionErrorMessage(error,"Could not load Actions.");list.innerHTML='<div class="repo-file-loading">'+escapeHtml(status.textContent)+'</div>';return;}
- const runs=data.runs||[];status.textContent="Showing "+runs.length+" recent run(s) for this repository.";
+ const runs=data.runs||[];const hasWorkflowFolder=data.workflow_folder_exists===true;$("#actions-add-workflow-folder")?.classList.toggle("hidden",hasWorkflowFolder||!canEditCurrentRepository());$("#actions-new-workflow-file")?.classList.toggle("hidden",!hasWorkflowFolder||!canEditCurrentRepository());status.textContent="Showing "+runs.length+" recent run(s) for this repository.";
  $("#actions-run-count").textContent=runs.length+" workflow run"+(runs.length===1?"":"s");
  const render=()=>{
   const q=($("#actions-search")?.value||"").trim().toLowerCase(),filter=$("#actions-status-filter")?.value||"all";
@@ -272,6 +272,17 @@ async function loadRepositoryActions(repo){
  render();$("#actions-search")?.addEventListener("input",render);$("#actions-status-filter")?.addEventListener("change",render);
 }
 on("#actions-refresh","click",()=>currentRepository&&loadRepositoryActions(currentRepository));
+async function addRepositoryWorkflowFolder(){
+ if(!currentRepository||!canEditCurrentRepository()){toast("Only the repository owner can add workflows.");return;}
+ const button=$("#actions-add-workflow-folder");button.disabled=true;
+ const {data,error}=await db.functions.invoke("github-storage",{body:{action:"write",repository_id:currentRepository.id,path:".workflow/.keep",content:"GitCore repository workflows. Add your own YAML workflow files in this folder.\n",message:"Add .workflow directory"}});
+ button.disabled=false;
+ if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not add .workflow folder."));return;}
+ button.classList.add("hidden");$("#actions-new-workflow-file")?.classList.remove("hidden");toast(".workflow folder added. You can now create YAML files.");await loadRepositoryActions(currentRepository);
+}
+on("#actions-add-workflow-folder","click",addRepositoryWorkflowFolder);
+on("#actions-new-workflow-file","click",()=>{if(!currentRepository||!canEditCurrentRepository())return;openRepositoryFileModal(".workflow/main.yml","name: My workflow\n\non:\n  manual: true\n\njobs:\n  build:\n    steps: []\n",false);});
+
 on("#actions-run-artifact-test","click",async()=>{if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Only the repository owner can run artifact tests.");return;}const button=$("#actions-run-artifact-test");button.disabled=true;button.textContent="Queueing…";const {data,error}=await db.functions.invoke("github-storage",{body:{action:"dispatch_artifact_test",repository_id:currentRepository.id}});button.disabled=false;button.textContent="Run artifact test";if(error||data?.error){toast(data?.error||await functionErrorMessage(error,"Could not start artifact test."));return;}toast("Artifact test queued. Refresh in a few seconds to see its run.");});
 async function loadRepositoryPages(repo){
  const status=$("#pages-status"),controls=$("#pages-controls"),publish=$("#pages-publish"),unpublish=$("#pages-unpublish"),panel=$("#pages-url-panel");
