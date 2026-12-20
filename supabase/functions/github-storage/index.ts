@@ -18,6 +18,7 @@ type IssueComment = { id: string; author_id: string; author_username: string; bo
 type Issue = { id: string; number: number; title: string; body: string; state: "open" | "closed"; author_id: string; author_username: string; created_at: string; updated_at: string; labels: string[]; comments: IssueComment[] };
 type Repo = {
   issues?: Issue[]; next_issue_number?: number;
+  pages?: { enabled: boolean; branch: string; folder: "" | "docs"; updated_at: string };
   id: string; owner_id: string; name: string; description: string; visibility: "public" | "private";
   default_branch: string; language: string | null; created_at: string; updated_at: string; stars: string[]; branches?: { name: string; ref: string; created_at: string }[]; pull_requests?: any[]; next_pull_number?: number;
 };
@@ -198,12 +199,85 @@ function findUserByUsername(registry: Registry, username: string) {
 function userCanRead(repo: Repo, user: User | null) {
   return repo.visibility === "public" || (!!user && user.id === repo.owner_id);
 }
+function pagesPublicUrl(username: string, repoName: string) {
+  const base = (Deno.env.get("SUPABASE_PUBLIC_URL") || Deno.env.get("SUPABASE_URL") || "https://txabbzuocgukuazwxefv.supabase.co").replace(/\\/$/, "");
+  return base + "/functions/v1/github-storage/pages/" + encodeURIComponent(username) + "/" + encodeURIComponent(repoName) + "/";
+}
+function pageMimeType(path: string) {
+  const ext = path.split(".").pop()?.toLowerCase() || "";
+  const types: Record<string, string> = {
+    html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8",
+    css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8",
+    json: "application/json; charset=utf-8", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8",
+    svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+    webp: "image/webp", avif: "image/avif", ico: "image/x-icon", bmp: "image/bmp",
+    woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+    pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg",
+    wav: "audio/wav", wasm: "application/wasm", map: "application/json",
+  };
+  return types[ext] || "application/octet-stream";
+}
+async function servePublishedPage(req: Request, token: string) {
+  const url = new URL(req.url);
+  const marker = "/pages/";
+  const markerAt = url.pathname.indexOf(marker);
+  const headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    "Access-Control-Allow-Headers": "content-type",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cache-Control": "public, max-age=60",
+  };
+  const fail = (status: number, message: string) => new Response(message, { status, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+  if (markerAt < 0) return fail(404, "Published site not found.");
+  const rawParts = url.pathname.slice(markerAt + marker.length).split("/");
+  let parts: string[];
+  try { parts = rawParts.map((part) => decodeURIComponent(part)); }
+  catch { return fail(400, "Invalid URL path."); }
+  const username = parts[0] || "";
+  const repoName = parts[1] || "";
+  if (!validUsername(username) || !validRepoName(repoName)) return fail(404, "Published site not found.");
+  let requested = parts.slice(2).join("/");
+  const trailingSlash = url.pathname.endsWith("/");
+  if (!requested || trailingSlash) requested = requested.replace(/\\/+$/, "") + (requested ? "/" : "") + "index.html";
+  const safe = safePath(requested);
+  if (!safe) return fail(400, "Invalid site path.");
+  const loaded = await readRegistry(token);
+  if (loaded.error) return fail(503, "Published site is temporarily unavailable.");
+  const pair = findUserByUsername(loaded.registry, username);
+  const repo = pair?.[1].repositories.find((item) => item.name.toLowerCase() === repoName.toLowerCase());
+  if (!repo?.pages?.enabled) return fail(404, "This site is not published.");
+  const branchName = repo.pages.branch || repo.default_branch;
+  const branch = branchName === repo.default_branch ? { ref: "main" } : (repo.branches || []).find((item) => item.name === branchName);
+  if (!branch) return fail(404, "The published branch no longer exists.");
+  const folder = repo.pages.folder === "docs" ? "docs" : "";
+  const fullPath = [pair![1].username, repo.name, folder, safe].filter(Boolean).join("/");
+  const result = await githubRequest(token, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(fullPath) + "?ref=" + encodeURIComponent(branch.ref));
+  if (!result.ok || result.data?.type !== "file" || typeof result.data?.content !== "string") {
+    return fail(result.status === 404 ? 404 : 502, result.status === 404 ? "Page file not found." : "Could not load this page.");
+  }
+  let bytes: Uint8Array;
+  try {
+    const binary = atob(result.data.content.replace(/\\s/g, ""));
+    bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch { return fail(502, "Page file could not be decoded."); }
+  const mime = pageMimeType(safe);
+  const responseHeaders = { ...headers, "Content-Type": mime, "Content-Disposition": "inline" };
+  return new Response(req.method === "HEAD" ? null : bytes, { status: 200, headers: responseHeaders });
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const githubToken = Deno.env.get("GITHUB_TOKEN");
+  if ((req.method === "GET" || req.method === "HEAD") && new URL(req.url).pathname.includes("/pages/")) {
+    if (!githubToken) return new Response("Pages backend is not configured.", { status: 503 });
+    return await servePublishedPage(req, githubToken);
+  }
   if (req.method !== "POST") return response(405, { error: "Use POST." });
 
-  const githubToken = Deno.env.get("GITHUB_TOKEN");
+  
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const publishableKeys = parseJson(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}");
   const apiKey = Deno.env.get("SUPABASE_ANON_KEY") ||
@@ -293,6 +367,38 @@ Deno.serve(async (req: Request) => {
     }));
     rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return response(200, { repositories: rows, owner_id: ownerId });
+  }
+
+  if (["get_pages_status", "publish_pages", "unpublish_pages"].includes(action)) {
+    const repositoryId = typeof body.repository_id === "string" ? body.repository_id : "";
+    const pair = Object.entries(registry.users).find(([, entry]) => entry.repositories.some((item) => item.id === repositoryId));
+    const ownerId = pair?.[0], owner = pair?.[1];
+    const repo = owner?.repositories.find((item) => item.id === repositoryId);
+    if (!repo || !ownerId || !userCanRead(repo, user)) return response(404, { error: "Repository not found or you do not have permission to access it." });
+    const isOwner = !!user && user.id === ownerId;
+    if (action === "get_pages_status") {
+      const enabled = !!repo.pages?.enabled;
+      return response(200, { enabled, branch: repo.pages?.branch || repo.default_branch, folder: repo.pages?.folder || "", updated_at: repo.pages?.updated_at || null, url: enabled ? pagesPublicUrl(owner!.username, repo.name) : null, is_owner: isOwner });
+    }
+    if (!isOwner) return response(user ? 403 : 401, { error: "Only the repository owner can manage GitCore Pages. Sign in as the owner." });
+    if (action === "unpublish_pages") {
+      repo.pages = { enabled: false, branch: repo.pages?.branch || repo.default_branch, folder: repo.pages?.folder || "", updated_at: new Date().toISOString() };
+      const saved = await writeRegistry(githubToken, registry, registrySha);
+      if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "Could not unpublish this site. Reload and retry." });
+      return response(200, { enabled: false, url: null });
+    }
+    const branchName = typeof body.branch === "string" ? body.branch : repo.default_branch;
+    const branch = branchName === repo.default_branch ? { ref: "main" } : (repo.branches || []).find((item) => item.name === branchName);
+    if (!branch) return response(404, { error: "Choose an existing repository branch." });
+    const folder = body.folder === "docs" ? "docs" : "";
+    const indexPath = [owner!.username, repo.name, folder, "index.html"].filter(Boolean).join("/");
+    const indexResult = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(indexPath) + "?ref=" + encodeURIComponent(branch.ref));
+    if (!indexResult.ok || indexResult.data?.type !== "file") return response(400, { error: "GitCore Pages needs an index.html file in the selected source folder." });
+    repo.pages = { enabled: true, branch: branchName, folder, updated_at: new Date().toISOString() };
+    repo.updated_at = new Date().toISOString();
+    const saved = await writeRegistry(githubToken, registry, registrySha);
+    if (!saved.ok) return response(saved.conflict ? 409 : 502, { error: "The site was configured, but its publishing status could not be saved. Reload and retry." });
+    return response(200, { enabled: true, branch: branchName, folder, url: pagesPublicUrl(owner!.username, repo.name), updated_at: repo.pages.updated_at });
   }
 
   if (action === "create_repository") {
