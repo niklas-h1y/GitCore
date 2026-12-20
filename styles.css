@@ -331,7 +331,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .code-menu-wrap{position:relative}
 .code-button{display:inline-flex;align-items:center;gap:8px;background:#238636;border:1px solid #2ea043;border-radius:6px;color:#fff;padding:7px 13px;font-weight:600;font-size:13px;cursor:pointer}
 .code-button:hover{background:#2ea043}
-.code-menu{position:absolute;z-index:60;right:0;top:calc(100% + 8px);width:min(420px,calc(100vw - 28px));background:#010409;border:1px solid #484f58;border-radius:10px;box-shadow:0 12px 35px #0009;color:#e6edf3;overflow:hidden}
+.code-menu{position:fixed;z-index:9999;right:auto;top:auto;width:min(420px,calc(100vw - 28px));background:#010409;border:1px solid #484f58;border-radius:10px;box-shadow:0 12px 35px #0009;color:#e6edf3;overflow:hidden}
 .code-menu-tabs{display:flex;border-bottom:1px solid #30363d;padding:0 14px;gap:14px}
 .code-menu-tabs button{background:none;border:0;color:#c9d1d9;padding:14px 8px 12px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
 .code-menu-tabs button.active{border-bottom-color:#fd8c73;color:#f0f6fc}
