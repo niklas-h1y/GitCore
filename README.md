@@ -16,7 +16,7 @@ GitCore is an independent developer platform for creating, managing, and collabo
 - **Private persistence:** the private repository `niklas-h1y/Github-Storage` stores workspace metadata and repository files.
 - **Metadata index:** `.github-workspace/registry.json` in the private storage repository.
 - **File layout:** `<username>/<repository-name>/<relative-file-path>`.
-- **Static publishing:** GitCore Pages deploys only the selected root or `/docs` website files to a dedicated Cloudflare Pages project. Each repository gets its own `*.pages.dev` origin.
+- **Static publishing:** GitCore Pages copies only the selected root or `/docs` website files into `sites/<username>/<repository>/` in the separate `Gitcore-Pages` repository, then dispatches a GitHub Actions workflow to deploy the collection with GitHub Pages.
 
 GitCore uses GitHub's REST API as an infrastructure interface to its private storage repository. GitHub is a backend hosting dependency; GitCore is a separate application with its own name, icon, interface, and product identity.
 
@@ -26,12 +26,12 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 
 - Browser code contains only the Supabase project URL and publishable key.
 - The GitHub fine-grained token is stored only as the Supabase Edge Function secret `GITHUB_TOKEN`.
-- The Cloudflare API token and account ID are stored only as Supabase Edge Function secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-- No GitHub or Cloudflare token is written to either Git repository, published website, or browser code.
+- The Supabase Edge Function uses the server-side `GITHUB_TOKEN` to copy approved files into `Gitcore-Pages` and dispatch its deployment workflow. The token is never exposed to browser code.
+- No GitHub token is written to either Git repository, published website, or browser code.
 - The Edge Function validates Supabase access tokens and resolves the owner UUID and username from the private registry. It does not trust a client-supplied owner or storage prefix.
 - Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
 - Creating repositories, updating profiles, starring, writing/deleting files, and publishing/unpublishing Pages require a valid owner session.
-- Published website files are public by design. Each Pages project has a separate `pages.dev` origin from the GitCore app and from other project sites, limiting cross-site access to GitCore's browser origin.
+- Published website files are public by design. The bridge is one-way: GitCore copies selected files to `Gitcore-Pages`; published sites receive no credentials or access to GitCore or `Github-Storage`. GitHub Pages project sites share the `niklas-h1y.github.io` origin, so path separation is not a browser security boundary.
 - Keep `Github-Storage` private. The GitHub token needs **Contents: Read and write** and **Metadata: Read-only** permissions. Never put the token in browser code or commit it.
 
 ## Current implementation
@@ -42,7 +42,7 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 - Repository directory browser, nested folder navigation, text-file create/edit, multiple-file and folder upload, and binary download.
 - Branches and app-managed pull requests.
 - Issues, comments, and repository description editing.
-- GitCore Pages: publish a repository root or `/docs` folder containing `index.html` to an isolated Cloudflare Pages site; update by republishing and unpublish by removing the Pages project.
+- GitCore Pages: publish a repository root or `/docs` folder containing `index.html` to `https://niklas-h1y.github.io/Gitcore-Pages/sites/<username>/<repository>/`; update by republishing and unpublish by removing only that site's files.
 - Repository limits: 10 repositories per account, 50 MB per repository, and 750 KiB per individual file. Pages publishing currently limits a site to 250 files and 20 MB.
 - PWA manifest, install flow, service worker, and GitCore brand icon.
 
@@ -58,5 +58,5 @@ The storage backend is a shared Git repository, not one native Git repository pe
 - `styles.css` — responsive visual system
 - `app.js` — Supabase Auth client and UI workflows
 - `pwa.js` and `service-worker.js` — PWA installation and offline shell
-- `supabase/functions/github-storage/index.ts` — trusted storage API and Cloudflare Pages deployment control plane
+- `supabase/functions/github-storage/index.ts` — trusted storage API and Cloudflare one-way GitHub Pages publishing control plane
 - `plans/` — implementation plans and architecture notes
