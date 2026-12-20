@@ -25,8 +25,8 @@ The registry maps immutable Supabase Auth user UUIDs to unique usernames and sto
 ## Security model
 
 - Browser code contains only the Supabase project URL and publishable key.
-- The GitHub fine-grained token is stored only as the Supabase Edge Function secret `GITHUB_TOKEN`.
-- The Supabase Edge Function uses server-side `GITHUB_TOKEN` to stage files privately and dispatch the malware workflow. `Github-Storage` Actions requires `PAGES_DEPLOY_TOKEN` as a repository Actions secret; it must be a fine-grained token restricted to `Gitcore-Pages` with Contents read/write and Actions read/write. `GITHUB_TOKEN` needs Contents read/write and Actions read/write on `Github-Storage`. Neither credential is exposed to browser code.
+- The single GitHub fine-grained token is stored as the Supabase Edge Function secret `GITHUB_TOKEN` and as the `PAGES_DEPLOY_TOKEN` Actions secret in `Github-Storage` (the same token value, not a second token).
+- The Supabase Edge Function uses server-side `GITHUB_TOKEN` to stage files privately and dispatch the malware workflow. The same fine-grained token must have repository access to both `Github-Storage` and `Gitcore-Pages`, with Contents read/write, Metadata read-only, and Actions read/write on both. Store that same token value in both required secret locations. Neither credential is exposed to browser code.
 - No GitHub token is written to either Git repository, published website, or browser code.
 - The Edge Function validates Supabase access tokens and resolves the owner UUID and username from the private registry. It does not trust a client-supplied owner or storage prefix.
 - Public repository metadata and files can be read anonymously. Private repository metadata and files are returned only to the authenticated owner.
