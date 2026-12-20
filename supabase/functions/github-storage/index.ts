@@ -1034,9 +1034,13 @@ Deno.serve(async (req: Request) => {
       return new Response(bytes, { status: 200, headers: { ...corsHeaders, "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="' + expectedName + '-artifact.zip"', "Cache-Control": "private, no-store", "Content-Length": String(bytes.byteLength) } });
     }
     if (action === "dispatch_artifact_test") {
-      const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name } }) });
-      if (!dispatched.ok) return response(dispatched.status === 404 ? 503 : 502, { error: "Could not dispatch the artifact test workflow. Check Actions permissions and workflow availability." });
-      return response(200, { queued: true, message: "Artifact test queued." });
+      const workflowFile = typeof body.workflow_file === "string" ? body.workflow_file.trim() : "";
+      if (!/^[A-Za-z0-9._-]{1,80}\\.ya?ml$/i.test(workflowFile)) return response(400, { error: "Choose a YAML workflow from the .workflow folder." });
+      const workflowConfig = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow/" + workflowFile) + "?ref=main");
+      if (!workflowConfig.ok || workflowConfig.data?.type !== "file") return response(404, { error: "Workflow file not found." });
+      const dispatched = await githubRequest(githubToken, workflowPath + "/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { username: owner.username, repository: repo.name, workflow_file: workflowFile } }) });
+      if (!dispatched.ok) return response(dispatched.status === 404 ? 503 : 502, { error: "Could not queue this GitCore workflow. Check Actions permissions and runner availability." });
+      return response(200, { queued: true, workflow_file: workflowFile, message: "Workflow queued in GitCore Actions." });
     }
     const result = await githubRequest(githubToken, workflowPath + "/runs?per_page=20");
     if (!result.ok) return response(502, { error: "Could not load GitCore Actions runs." });
@@ -1048,8 +1052,11 @@ Deno.serve(async (req: Request) => {
       if (!owned.length) return null;
       return { id: run.id, name: run.name, display_title: run.display_title, run_number: run.run_number, status: run.status, conclusion: run.conclusion, event: run.event, head_branch: run.head_branch, created_at: run.created_at, html_url: run.html_url, artifacts: owned.map((item: Record<string, unknown>) => ({ id: item.id, name: item.name, size_in_bytes: item.size_in_bytes, expired: item.expired })) };
     }));
-    const workflowFolder = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow"));
-    return response(200, { workflow_folder_exists: workflowFolder.ok && Array.isArray(workflowFolder.data), runs: enriched.filter(Boolean).slice(0, 10) });
+    const workflowFolder = await githubRequest(githubToken, "/repos/" + STORAGE_REPOSITORY + "/contents/" + encodePath(owner.username + "/" + repo.name + "/.workflow") + "?ref=main");
+    const workflows = workflowFolder.ok && Array.isArray(workflowFolder.data)
+      ? workflowFolder.data.filter((entry: Record<string, unknown>) => entry.type === "file" && typeof entry.name === "string" && /\\.ya?ml$/i.test(entry.name)).map((entry: Record<string, unknown>) => ({ name: entry.name, path: ".workflow/" + entry.name, size: entry.size }))
+      : [];
+    return response(200, { workflow_folder_exists: workflowFolder.ok && Array.isArray(workflowFolder.data), workflows, runs: enriched.filter(Boolean).slice(0, 10) });
   }
 
   return response(400, { error: "Unsupported action." });
