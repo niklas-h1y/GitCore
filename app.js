@@ -133,7 +133,7 @@ on("#repo-form","submit",async e=>{
 });
 on("#repo-edit-pages-enabled","change",e=>{const field=$("#repo-edit-pages-url");if(!field||!currentRepository)return;if(e.target.checked){const owner=profile?.username||fallbackUsername;field.value="";}else if(!repoDetailsPagesConfig.enabled){field.value="";}else{field.value="";}});
 on("#repo-about-edit-details","click",()=>$("#repo-edit-details")?.click());
-on("#repo-edit-details","click",async()=>{if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Only the repository owner can edit repository details.");return;}$("#repo-edit-description").value=currentRepository.description||"";$("#repo-edit-pages-url").value="";$("#repo-edit-pages-enabled").checked=false;const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pages_status",repository_id:currentRepository.id}});if(error||data?.error){toast(data?.error||"Could not load GitCore Pages settings.");return;}repoDetailsPagesConfig={enabled:!!data.enabled,branch:data.branch||currentRepository.default_branch||"main",folder:data.folder||""};$("#repo-edit-pages-enabled").checked=repoDetailsPagesConfig.enabled;$("#repo-edit-pages-url").value=data.url||"";openModal("repo-details-modal");});
+on("#repo-edit-details","click",async()=>{if(!currentRepository||!user||user.id!==currentRepository.owner_id){toast("Only the repository owner can edit repository details.");return;}$("#repo-edit-description").value=currentRepository.description||"";$("#repo-edit-pages-url").value="";$("#repo-edit-pages-enabled").checked=false;const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pages_status",repository_id:currentRepository.id}});if(error||data?.error){toast(data?.error||"Could not load GitCore Pages settings.");return;}repoDetailsPagesConfig={enabled:!!data.enabled,branch:data.branch||currentRepository.default_branch||"main",folder:data.folder||""};$("#repo-edit-pages-enabled").checked=repoDetailsPagesConfig.enabled;$("#repo-edit-pages-enabled").disabled=currentRepository.visibility!=="public";$("#repo-edit-pages-url").value=data.url||"";openModal("repo-details-modal");});
 on("#repo-details-form","submit",async e=>{
  e.preventDefault();if(!currentRepository||!user||user.id!==currentRepository.owner_id)return;
  const button=$("#repo-details-save");button.disabled=true;
@@ -252,7 +252,8 @@ async function loadRepositoryPages(repo){
  const {data,error}=await db.functions.invoke("github-storage",{body:{action:"get_pages_status",repository_id:repo.id}});
  if(error||data?.error){status.textContent=data?.error||error?.message||"Could not load Pages status.";return;}
  const isOwner=!!user&&user.id===repo.owner_id;
- controls.classList.toggle("hidden",!isOwner);publish.classList.toggle("hidden",!isOwner);
+ const isPublic=repo.visibility==="public";
+ controls.classList.toggle("hidden",!isOwner||!isPublic);publish.classList.toggle("hidden",!isOwner||!isPublic);
  const branchSelect=$("#pages-branch");
  branchSelect.innerHTML=[...$("#repo-branch-select").options].map(option=>'<option value="'+escapeHtml(option.value)+'">'+escapeHtml(option.value)+'</option>').join("");
  branchSelect.value=data.branch||repo.default_branch||"main";
@@ -264,7 +265,7 @@ async function loadRepositoryPages(repo){
   publish.textContent="Update published site";
   unpublish.classList.toggle("hidden",!isOwner);
  }else{
-  status.textContent="This repository does not have a published website yet.";
+  status.textContent=isPublic?"This repository does not have a published website yet.":"Only public repositories can be published to GitCore Pages.";
   panel.classList.add("hidden");unpublish.classList.add("hidden");publish.textContent="Publish site";
  }
 }
